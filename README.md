@@ -1,4 +1,4 @@
-# EquiTerm PR-001
+# MonTroy PR-001
 
 This foundation provides a FastAPI gateway for versioned synthetic candle snapshots, alongside local PostgreSQL and Redis containers.
 
