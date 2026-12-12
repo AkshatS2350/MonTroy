@@ -1,0 +1,31 @@
+# EquiTerm PR-001
+
+This foundation provides a FastAPI gateway for versioned synthetic candle snapshots, alongside local PostgreSQL and Redis containers.
+
+## Run
+
+```powershell
+docker compose up --build
+Invoke-RestMethod http://127.0.0.1:8000/health
+Invoke-RestMethod http://127.0.0.1:8000/capabilities
+Invoke-RestMethod 'http://127.0.0.1:8000/snapshots?instrument_id=DEMO&exchange=XNYS&interval=15m&start=2026-01-02&end=2026-01-02&seed=42'
+```
+
+Use `docker compose down` to stop the services. PostgreSQL and Redis are local scaffolding on an internal Docker network. PostgreSQL uses trust authentication on that network. The gateway is independent of both.
+
+If port 8000 is already in use, set `$env:MARKET_GATEWAY_PORT = '8001'` before starting Compose and use port 8001 in the URLs. Remove the override with `Remove-Item Env:MARKET_GATEWAY_PORT`.
+
+## Run locally or test
+
+Use Python 3.14.
+
+```powershell
+python -m pip install -r requirements-test.txt
+python -m pytest -q
+python -m uvicorn services.market_gateway.main:app
+```
+
+If Compose is already serving the gateway on port 8000, use that instance or start a separate instance with `python -m uvicorn services.market_gateway.main:app --port 8001`. Run the HTTP requests from a second terminal while the server is running.
+
+See [Synthetic gateway contracts](docs/PR-001_Synthetic_Gateway.md) for API conventions, reproducibility, and tracked design questions.
+See the [fix log](docs/Fix_Log.md) for known errors and verified fixes.
