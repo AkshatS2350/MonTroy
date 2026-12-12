@@ -18,6 +18,6 @@ Record each issue here with its symptom, diagnosis, applied change, and verifica
 ## 2026-12-12 — GitHub Actions cannot reach gateway health endpoint
 
 - **Symptom** — Compose starts successfully in GitHub Actions, but the host request to `127.0.0.1:8000/health` fails with curl error 56, “Connection reset by peer.”
-- **Diagnosis** — The gateway container exited during startup. Its Docker image copied `services/market_gateway` but omitted the parent `services` package directory. The app imports `services.market_gateway.providers`, so the container could not reliably import the application package.
-- **Fix** — The Dockerfile now copies the complete `services` directory into the image, preserving the Python package layout.
-- **Verification** — Pending a pushed GitHub Actions run. Compose configuration and pytest checks are run locally, but this session has no Docker engine access to build or start the image.
+- **Diagnosis** — The prior network and package explanations were unverified. In the latest CI log, the health request ran immediately after `docker compose up -d`, and the gateway had not emitted startup logs. This is consistent with the container still starting.
+- **Fix** — CI now uses `docker compose up --build --wait --wait-timeout 120`, which waits for the configured service health checks before making host HTTP requests.
+- **Verification** — Pending the next pushed GitHub Actions run.

@@ -27,7 +27,7 @@ jobs:
         - name: Check out code
           uses: actions/checkout@v4
         - name: Start Services
-          run: docker compose up --build -d
+          run: docker compose up --build --wait --wait-timeout 120
         - name: Check Gateway Health
           run: curl --fail --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/health
         - name: Check Synthetic Snapshot
