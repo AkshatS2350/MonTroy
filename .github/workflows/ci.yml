@@ -24,7 +24,7 @@ jobs:
       name: Docker Compose Smoke Test
       runs-on: ubuntu-latest
       steps:
-        - name: check out code:
+        - name: Check out code
           uses: actions/checkout@v4
         - name: Start Services
           run: docker compose up --build -d
