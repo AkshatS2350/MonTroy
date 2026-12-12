@@ -18,6 +18,6 @@ Record each issue here with its symptom, diagnosis, applied change, and verifica
 ## 2026-12-12 — GitHub Actions cannot reach gateway health endpoint
 
 - **Symptom** — Compose starts successfully in GitHub Actions, but the host request to `127.0.0.1:8000/health` fails with curl error 56, “Connection reset by peer.”
-- **Diagnosis** — The gateway was attached to a Docker network configured with `internal: true`. Internal networks block external connectivity, including the runner reaching the published gateway port.
-- **Fix** — Removed the internal-only network. PostgreSQL and Redis now use Compose's default network. Added an in-container gateway health check so service readiness can be inspected.
-- **Verification** — Pending a pushed GitHub Actions run. This session has no Docker engine access to run Compose locally.
+- **Diagnosis** — The gateway container exited during startup. Its Docker image copied `services/market_gateway` but omitted the parent `services` package directory. The app imports `services.market_gateway.providers`, so the container could not reliably import the application package.
+- **Fix** — The Dockerfile now copies the complete `services` directory into the image, preserving the Python package layout.
+- **Verification** — Pending a pushed GitHub Actions run. Compose configuration and pytest checks are run locally, but this session has no Docker engine access to build or start the image.
