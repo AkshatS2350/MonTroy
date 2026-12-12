@@ -14,3 +14,10 @@ Record each issue here with its symptom, diagnosis, applied change, and verifica
 
 - **Symptom** — `docker info` returned permission denied on the Docker Desktop Linux engine pipe from this session.
 - **Status** — Compose configuration checks passed. Container startup still needs verification from a Docker-enabled session or CI runner.
+
+## 2026-12-12 — GitHub Actions cannot reach gateway health endpoint
+
+- **Symptom** — Compose starts successfully in GitHub Actions, but the host request to `127.0.0.1:8000/health` fails with curl error 56, “Connection reset by peer.”
+- **Diagnosis** — The gateway was attached to a Docker network configured with `internal: true`. Internal networks block external connectivity, including the runner reaching the published gateway port.
+- **Fix** — Removed the internal-only network. PostgreSQL and Redis now use Compose's default network. Added an in-container gateway health check so service readiness can be inspected.
+- **Verification** — Pending a pushed GitHub Actions run. This session has no Docker engine access to run Compose locally.
