@@ -5,9 +5,13 @@ from datetime import date, time, timedelta
 import pytest
 from pydantic import ValidationError
 
+from packages.accounting import AccountConfig, Order
 from packages.market_data import CandleRequest, Interval, ResponseStatus, make_snapshot
 from packages.simulation import replay
 from services.market_gateway.providers import ExchangeCalendar, SyntheticProvider
+
+
+ACCOUNT = AccountConfig("DEMO", "USD", 2, 100_000)
 
 
 @pytest.fixture
@@ -41,7 +45,7 @@ def test_strategy_sees_only_the_closed_prefix(dataset):
     snapshot = dataset()
     retained = []
 
-    def decide(now, history):
+    def decide(now, history, state):
         count = len(retained) + 1
         expected = snapshot.candles[:count]
         assert now == expected[-1].market_timestamp + timedelta(minutes=5)
@@ -51,7 +55,7 @@ def test_strategy_sees_only_the_closed_prefix(dataset):
             history[count]
         retained.append(history)
 
-    result = replay(snapshot, decide)
+    result = replay(snapshot, decide, account=ACCOUNT)
     assert retained == [snapshot.candles[:i] for i in range(1, 5)]
     assert result.status == "completed"
     assert not result.fills
@@ -61,7 +65,8 @@ def test_strategy_sees_only_the_closed_prefix(dataset):
 @pytest.mark.parametrize("signal_index", [0, 1, 3], ids=["adjacent", "weekend-gap", "end"])
 def test_market_order_uses_first_subsequent_open(dataset, signal_index):
     snapshot = dataset()
-    result = replay(snapshot, lambda now, history: "buy" if len(history) == signal_index + 1 else None)
+    result = replay(snapshot, lambda now, history, state: Order("signal", "buy", 1) if len(history) == signal_index + 1 else None,
+                    account=ACCOUNT)
     expected = snapshot.candles[signal_index + 1:signal_index + 2]
     assert all(type(fill.price) is int for fill in result.fills)
     assert [(f.timestamp, f.price) for f in result.fills] == [
@@ -80,10 +85,10 @@ def test_market_order_uses_first_subsequent_open(dataset, signal_index):
     ({"availability": "unavailable"}, "insufficient_data"),
 ])
 def test_unusable_input_ends_before_first_decision(dataset, options, status):
-    def unexpected_decision(now, history):
+    def unexpected_decision(now, history, state):
         pytest.fail(f"strategy called at {now} with {len(history)} candles")
 
-    result = replay(dataset(**options), unexpected_decision)
+    result = replay(dataset(**options), unexpected_decision, account=ACCOUNT)
     assert result.status == status
     assert not result.fills
     assert result.expired_orders == 0
@@ -94,7 +99,7 @@ def test_candle_cannot_be_changed_through_retained_history(dataset):
     original = snapshot.candles[0].close
     retained = []
 
-    def decide(now, history):
+    def decide(now, history, state):
         if len(history) == 1:
             retained.append(history)
         else:
@@ -102,7 +107,7 @@ def test_candle_cannot_be_changed_through_retained_history(dataset):
                 retained[0][0].close = original + 1
             assert history[0].close == original
 
-    replay(snapshot, decide)
+    replay(snapshot, decide, account=ACCOUNT)
     assert snapshot.candles[0].close == original
     assert len(retained[0]) == 1
 
@@ -124,4 +129,4 @@ def test_candle_cannot_be_changed_through_retained_history(dataset):
 def test_malformed_late_row_rejects_entire_run_before_callbacks(dataset, transform):
     snapshot = dataset(transform=transform)
     with pytest.raises(ValueError):
-        replay(snapshot, lambda *_: pytest.fail("callback before snapshot validation"))
+        replay(snapshot, lambda *_: pytest.fail("callback before snapshot validation"), account=ACCOUNT)

@@ -25,6 +25,4 @@ The gateway marks missing scheduled bars as partial. Scheduled closures are legi
 
 ## Acceptance interface
 
-[The pytest contract](../tests/test_simulation_timing.py) exercises `packages.simulation.replay(snapshot, decide)`. The strategy returns `"buy"` for a one-unit market order or `None` to hold. Each fill exposes its opening `timestamp` and its integer `price` at the candle's price scale, with zero fees and slippage. The result exposes `status`, chronological `fills` and an integer `expired_orders` count.
-
-These fills are reference-price events. They establish when an order could execute and which opening price applies. Replay does not check affordability, book cash or holdings, or mark equity. Its fills alone do not establish portfolio performance. The proposed ledger rules are in the [portfolio accounting contract](SIM-005_Portfolio_Accounting.md).
+The timing tests exercise `replay(snapshot, decide, account=config)`. The close callback receives time, closed history and a frozen account view. It returns a typed order with identity, side and quantity, or `None` to hold. The opening price establishes the execution reference. Only a successful accounting posting produces a booked fill. See the [portfolio accounting contract](SIM-005_Portfolio_Accounting.md) for eligibility, balances, outcome visibility and failure semantics.
