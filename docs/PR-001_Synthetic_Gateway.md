@@ -9,7 +9,32 @@ The gateway exposes `GET /health`, `GET /capabilities`, and `GET /snapshots`. Th
 - Prices are integers. A value of 1050 at scale 2 means 10.50 in the stated currency. Volume is a nonnegative integer.
 - Fixed seed, instrument, exchange, interval, date range, calendar and time-zone rules produce identical candle bytes. Generation derives each bar from its timestamp and seed without shared random state.
 - Responses carry `freshness`, `completeness`, `origin` and `availability` at the top level. A range with zero scheduled candles has complete coverage and unavailable data. Its snapshot contains an empty candle list.
+- Responses also carry `source`, `market_timestamp` and `retrieved_at`. For a nonempty snapshot, the timestamps are the latest corresponding candle values. Health, capabilities and errors use a null market timestamp and the UTC time the reply was generated. A snapshot with zero candles uses null for both timestamps.
 - The snapshot checksum is lowercase SHA-256 over the UTF-8 JSON payload with `checksum` omitted. Canonical JSON uses recursively sorted keys, ASCII escapes, compact separators, and the original candle order.
+- Snapshot validation recomputes the checksum, including response provenance. Earlier snapshots without response-level timestamps must be regenerated. Candle validation checks exchange timezone identifiers against the IANA timezone database.
+
+## Empty-snapshot digest contract (DATA-003, DATA-006, SIM-007, SIM-010)
+
+Confirmed-empty snapshots have identical bodies and digests when the **normalized request, provider, calendar rules, and snapshot schema** are identical.
+
+1. The `request` object contains `instrument_id`, `exchange`, `interval`, inclusive exchange-local `start` and `end`, and the effective `seed`. Omitted seed and explicit seed `0` are equivalent. `provider_id` identifies the adapter independently of the display source. `calendar_revision` is a SHA-256 digest of the calendar configuration, including the bundled IANA timezone database version used to resolve sessions.
+2. A successfully resolved range with zero scheduled bars has `candles: []`, `completeness: complete`, and `availability: unavailable`. Keep `source` and both timestamp keys present. Set `market_timestamp` and `retrieved_at` to `null` because no candle exists or was retrieved. Use the HTTP `Date` header for response time. Health and error responses keep their current timestamp behavior.
+3. Snapshot schema `1.1` adds the identity fields and nullable retrieval time. Candle schema remains `1.0`. Regenerate earlier snapshots to use the new schema. SHA-256 covers the entire canonical snapshot body with only `checksum` omitted. HTTP headers stay outside it.
+4. The gateway compares returned candle timestamps with the schedule. Missing bars produce a snapshot marked `partial` and `Cache-Control: no-store`, even when every scheduled bar is missing. Duplicate or unscheduled bars produce a 502. Provider exceptions remain errors with no snapshot body and `Cache-Control: no-store`.
+
+| Area | Effect |
+|---|---|
+| Caching | A cache can reuse the result for an identical normalized request under the same provider, calendar revision and schema. Changing the calendar revision selects a new cache key. Transient failures must never populate the cache for confirmed empty ranges. |
+| Storage | Content-addressed storage can keep one object per digest for repeat requests. The request and calendar revision keep unrelated empty ranges distinguishable. Keep access timestamps in storage metadata or logs. |
+| Replay | An exported digest identifies one specific request and calendar revision even when there are no bars. Replay verification can resolve that digest and report that there is no market data to run. Serving or replaying the artifact later leaves its identity intact. |
+
+### Acceptance tests
+
+- Reissue the same empty-range request at two controlled wall-clock times. Require identical canonical bodies and digests, with null market and retrieval timestamps. Verify the HTTP response date separately.
+- Compare omitted seed with explicit seed `0`. Require matching digests. Change each normalized request field in a fixture where both requests remain empty. Require a different digest for each change. Repeat for a different provider identity and a calendar revision that still yields no bars.
+- Round-trip a valid empty snapshot through the reader. Alter its request, calendar revision or statuses while keeping the old checksum and verify that validation rejects it.
+- Simulate a provider failure and a scheduled session with missing bars. Verify that neither produces a cacheable complete-empty snapshot. When caching is introduced, use a provider call counter to verify reuse for identical requests and a miss after a calendar revision change.
+- Replay the verified empty artifact and require an explicit no-market-data result and zero strategy decisions or fills when the simulator is available.
 
 ## Open design questions
 
@@ -17,5 +42,5 @@ The gateway exposes `GET /health`, `GET /capabilities`, and `GET /snapshots`. Th
 - TODO DATA-002. Verify intended uses before introducing real data and implement per-use permissions.
 - TODO DATA-006. Choose authoritative calendars and validate holidays, special sessions, time zones and adjustments. The sample calendars are for synthetic data.
 - TODO DATA-008. Define compatibility and fallback policy before adding providers.
-- TODO SIM-010. Validate the snapshot format, precision, compression and production size limits with consumers. The v1.0 JSON and 31-day cap are local foundation conventions.
+- TODO SIM-010. Validate the snapshot format, precision, compression and production size limits with consumers. The v1.1 snapshot JSON and 31-day cap are local foundation conventions.
 - TODO BE-001 / SEC-001. Review service roles, authentication and deployment boundaries before using the database outside this local scaffold.
