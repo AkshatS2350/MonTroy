@@ -1,28 +1,34 @@
 """Synthetic-only HTTP gateway for PR-001."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from packages.market_data import (
-    Interval, ProviderCapabilities, ResponseStatus, Snapshot, make_snapshot,
+    CandleRequest, Interval, ProviderCapabilities, ResponseProvenance, ResponseStatus, Snapshot,
+    make_snapshot,
 )
-from services.market_gateway.providers import CandleRequest, MarketDataProvider, SyntheticProvider
+from services.market_gateway.providers import MarketDataProvider, SyntheticProvider
 
 
-class HealthResponse(ResponseStatus):
+class GatewayResponse(ResponseStatus, ResponseProvenance):
+    source: str = "market_gateway"
+    market_timestamp: None = None
+
+
+class HealthResponse(GatewayResponse):
     service: str = "market_gateway"
 
 
-class CapabilitiesResponse(ResponseStatus):
+class CapabilitiesResponse(GatewayResponse):
     provider: ProviderCapabilities
 
 
-class ErrorResponse(ResponseStatus):
+class ErrorResponse(GatewayResponse):
     detail: str
 
 
@@ -42,8 +48,16 @@ def create_app(provider: MarketDataProvider) -> FastAPI:
     )
 
     def error_response(code: int, detail: str, headers=None) -> JSONResponse:
-        payload = ErrorResponse(**synthetic_status(available=False).model_dump(), detail=detail)
-        return JSONResponse(payload.model_dump(mode="json"), status_code=code, headers=headers)
+        payload = ErrorResponse(
+            **synthetic_status(available=False).model_dump(),
+            retrieved_at=datetime.now(UTC),
+            detail=detail,
+        )
+        return JSONResponse(
+            payload.model_dump(mode="json"),
+            status_code=code,
+            headers={**(headers or {}), "Cache-Control": "no-store"},
+        )
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
@@ -62,16 +76,19 @@ def create_app(provider: MarketDataProvider) -> FastAPI:
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
-        return HealthResponse(**synthetic_status().model_dump())
+        return HealthResponse(**synthetic_status().model_dump(), retrieved_at=datetime.now(UTC))
 
     @app.get("/capabilities", response_model=CapabilitiesResponse)
     def capabilities() -> CapabilitiesResponse:
         return CapabilitiesResponse(
-            **synthetic_status(complete=True).model_dump(), provider=provider.capabilities,
+            **synthetic_status(complete=True).model_dump(),
+            retrieved_at=datetime.now(UTC),
+            provider=provider.capabilities,
         )
 
     @app.get("/snapshots", response_model=Snapshot)
     def snapshot(
+        response: Response,
         instrument_id: Annotated[str, Query(min_length=1, max_length=64)],
         exchange: str,
         interval: Interval,
@@ -86,10 +103,28 @@ def create_app(provider: MarketDataProvider) -> FastAPI:
             for item in provider.capabilities.exchanges
         ):
             raise HTTPException(422, "Unsupported exchange or interval.")
-        candles = provider.candles(CandleRequest(instrument_id, exchange, interval, start, end, seed))
+        request = CandleRequest(
+            instrument_id=instrument_id, exchange=exchange, interval=interval,
+            start=start, end=end, seed=seed,
+        )
+        schedule = provider.schedule(request)
+        candles = provider.candles(request)
+        expected = set(schedule.timestamps)
+        received = {candle.market_timestamp for candle in candles}
+        if len(received) != len(candles) or not received <= expected:
+            raise HTTPException(502, "Provider returned duplicate or unscheduled candles.")
+        complete = received == expected
+        status = synthetic_status(available=bool(candles), complete=complete)
+        if not complete:
+            response.headers["Cache-Control"] = "no-store"
+            status = ResponseStatus(**{**status.model_dump(), "completeness": "partial"})
         return make_snapshot(
-            candles, provider.capabilities.source,
-            synthetic_status(available=bool(candles), complete=True),
+            candles,
+            provider.capabilities.source,
+            status,
+            request=request,
+            provider_id=provider.provider_id,
+            calendar_revision=schedule.revision,
         )
 
     return app

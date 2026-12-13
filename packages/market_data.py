@@ -2,13 +2,16 @@
 
 import hashlib
 import json
+from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 SCHEMA_VERSION = "1.0"
+SNAPSHOT_SCHEMA_VERSION = "1.1"
 NonNegativeInt = Annotated[int, Field(strict=True, ge=0)]
 
 
@@ -39,6 +42,12 @@ class ResponseStatus(Contract):
     availability: Literal["available", "unavailable"]
 
 
+class ResponseProvenance(Contract):
+    source: str = Field(min_length=1)
+    market_timestamp: AwareDatetime | None
+    retrieved_at: AwareDatetime
+
+
 class Candle(Contract):
     schema_version: Literal["1.0"] = SCHEMA_VERSION
     instrument_id: str = Field(min_length=1)
@@ -57,6 +66,17 @@ class Candle(Contract):
     source: str = Field(min_length=1)
     adjustment: Adjustment
     origin: Literal["real", "synthetic"]
+
+    @field_validator("exchange_timezone")
+    @classmethod
+    def validate_exchange_timezone(cls, value: str) -> str:
+        try:
+            if value in {"localtime", "posixrules"} or value.startswith(("posix/", "right/")):
+                raise ValueError
+            ZoneInfo(value)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("expected a valid IANA timezone identifier") from exc
+        return value
 
     @model_validator(mode="after")
     def validate_candle(self) -> "Candle":
@@ -80,25 +100,61 @@ class ProviderCapabilities(Contract):
     exchanges: tuple[ExchangeCapability, ...]
 
 
-class Snapshot(ResponseStatus):
-    schema_version: Literal["1.0"] = SCHEMA_VERSION
-    source: str
+class CandleRequest(Contract):
+    instrument_id: str = Field(min_length=1, max_length=64)
+    exchange: str = Field(min_length=1)
+    interval: Interval
+    start: date
+    end: date
+    seed: int = Field(default=0, ge=0, le=2**32 - 1)
+
+
+class SnapshotContent(ResponseStatus, ResponseProvenance):
+    schema_version: Literal["1.1"] = SNAPSHOT_SCHEMA_VERSION
+    request: CandleRequest
+    provider_id: str = Field(min_length=1)
+    calendar_revision: str = Field(min_length=1)
+    retrieved_at: AwareDatetime | None
     candles: tuple[Candle, ...]
+
+
+class Snapshot(SnapshotContent):
     checksum: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def verify_checksum(self) -> "Snapshot":
+        content = self.model_dump(mode="json", exclude={"checksum"})
+        if self.checksum != snapshot_checksum(content):
+            raise ValueError("snapshot checksum does not match its content")
+        return self
 
 
 def canonical_json(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
+def snapshot_checksum(content: dict) -> str:
+    return hashlib.sha256(canonical_json(content)).hexdigest()
+
+
 def make_snapshot(
-    candles: tuple[Candle, ...], source: str, status: ResponseStatus
+    candles: tuple[Candle, ...],
+    source: str,
+    status: ResponseStatus,
+    *,
+    request: CandleRequest,
+    provider_id: str,
+    calendar_revision: str,
 ) -> Snapshot:
-    content = {
-        **status.model_dump(mode="json"),
-        "schema_version": SCHEMA_VERSION,
-        "source": source,
-        "candles": [candle.model_dump(mode="json") for candle in candles],
-    }
-    checksum = hashlib.sha256(canonical_json(content)).hexdigest()
-    return Snapshot(**content, checksum=checksum)
+    content = SnapshotContent(
+        **status.model_dump(),
+        source=source,
+        request=request,
+        provider_id=provider_id,
+        calendar_revision=calendar_revision,
+        candles=candles,
+        market_timestamp=max((candle.market_timestamp for candle in candles), default=None),
+        retrieved_at=max((candle.retrieved_at for candle in candles), default=None),
+    )
+    payload = content.model_dump(mode="json")
+    return Snapshot(**payload, checksum=snapshot_checksum(payload))
