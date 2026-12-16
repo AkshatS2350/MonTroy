@@ -46,13 +46,16 @@ class AccountConfig:
 class Order:
     order_id: str
     side: Literal["buy", "sell"]
-    quantity: int
+    quantity: int | float | bool | str | None
 
     def __post_init__(self):
-        if not isinstance(self.order_id, str) or not self.order_id.strip():
+        if type(self.order_id) is not str or not self.order_id.strip():
             raise ValueError("Expected a nonblank order ID")
-        if self.side not in ("buy", "sell"):
+        if type(self.side) is not str or self.side not in ("buy", "sell"):
             raise ValueError("Unsupported order side")
+        # Reject unsupported quantities without retaining caller-owned objects in outcomes.
+        if type(self.quantity) not in (int, float, bool, str, type(None)):
+            object.__setattr__(self, "quantity", None)
 
     @property
     def valid_quantity(self) -> bool:
