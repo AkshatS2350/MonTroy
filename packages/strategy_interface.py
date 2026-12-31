@@ -14,12 +14,15 @@ class StrategyConfig:
     allocation_percent: int = 100
     fast: int = 10
     slow: int = 30
+    cash_buffer_percent: int = 2
 
     def __post_init__(self):
         if not isinstance(self.instrument_id, str) or not self.instrument_id.strip():
             raise ValueError("instrument_id must be a nonblank string")
         if type(self.allocation_percent) is not int or not 0 <= self.allocation_percent <= 100:
             raise ValueError("allocation_percent must be an integer from 0 to 100")
+        if type(self.cash_buffer_percent) is not int or not 0 <= self.cash_buffer_percent <= 20:
+            raise ValueError("cash_buffer_percent must be an integer from 0 to 20")
         if any(type(p) is not int or p <= 0 for p in (self.fast, self.slow)):
             raise ValueError("fast and slow must be positive integer periods")
         if self.fast >= self.slow:

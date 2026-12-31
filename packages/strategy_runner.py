@@ -18,8 +18,8 @@ def run_strategy(snapshot, name: str, config: StrategyConfig, *, account: Accoun
         raise ValueError("Strategy, snapshot and account instruments must match")
     strategy = create_strategy(name)
     decisions = []
-    strategy.initialize(config)
     try:
+        strategy.initialize(config)
         def decide(now, history, state):
             strategy.observe(Observation(now, history, state))
             decision = strategy.decide()
@@ -37,6 +37,7 @@ def run_strategy(snapshot, name: str, config: StrategyConfig, *, account: Accoun
             if decision.action == "BUY" and not state.balances.holdings:
                 candle = history[-1]
                 budget = min(state.balances.cash, state.equity * decision.allocation_percent // 100)
+                budget = budget * (100 - config.cash_buffer_percent) // 100
                 # Reuse ledger rounding; binary search the whole-unit affordable quantity.
                 if candle.close > 0 and budget >= account.fee:
                     low, high = 0, MAX_AMOUNT

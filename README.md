@@ -29,3 +29,4 @@ If Compose is already serving the gateway on port 8000, use that instance or sta
 
 See [Synthetic gateway contracts](docs/PR-001_Synthetic_Gateway.md) for API conventions, reproducibility, and tracked design questions.
 See the [fix log](docs/Fix_Log.md) for known errors and verified fixes.
+See the [PR-002 completion report](docs/PR-002_Strategy_Interface.md) for strategy interface scope, verification, and open review items.

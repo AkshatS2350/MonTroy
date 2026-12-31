@@ -1,7 +1,7 @@
 # Master Engineering Issue Register v1.1
 
 Status: DRAFT
-Last updated: 2026-12-13
+Last updated: 2026-12-31
 
 *EquiTerm 2.0 (placeholder name) · 12 December 2026 · Companion to the PRD v0.3 and AI Trading Agents v0.1*
 
@@ -259,3 +259,14 @@ Checked the cases in the review package against `7c94c39` and verified the fix i
 | Rejection precedence | Pass | `test_oversell_rejected_before_gross_checks` confirms both oversells reject at the next open and preserve cash 898, holdings one and fees two. Invalid quantity is recorded at submission. An eligible sale whose proceeds fall short of its fee settles only if cash covers the difference. |
 | Overflow atomicity | Pass | `test_individual_settlement_bounds_are_atomic` covers eligible gross, holdings and cumulative fees. Each fails at the next open and preserves, respectively, balances `(MAX, 0, 0)`, `(MAX, MAX, 0)` and `((MAX − 1)/2, 1, (MAX + 1)/2)` in cash, holdings, fees order. Existing cash and marking tests confirm that an earlier or same-open fill survives a failed mark and the close callback is skipped. |
 | Immutable rejection history | Found and fixed | Mutating a list after its order was rejected previously changed the quantity visible in retained account views. Unsupported quantity objects now record `None` and retain the same immediate `invalid_quantity` outcome. `test_rejected_order_does_not_retain_mutable_quantity` verifies the history remains stable and no trade posts. |
+
+### PR-002 completion verification · 31 December 2026
+
+The [completion report](PR-002_Strategy_Interface.md) records the reviewed scope
+and remaining approval items. Local verification passed all 147 tests, including
+47 strategy cases. The existing cash-buffer extension is covered for both
+built-ins, gap fills/rejections, configuration bounds, allocation and fee budgets.
+The runner now disposes partially initialized strategies; regression cases cover
+initialization, observation and decision failures. SIM-002 remains Implemented
+unvalidated pending specification review. SIM-004 remains In progress pending
+rule and RL integration in their respective workstreams.

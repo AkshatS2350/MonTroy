@@ -17,7 +17,7 @@ from packages.strategy_runner import run_strategy
 START = datetime(2026, 1, 2, 9, 30, tzinfo=UTC)
 PRICES = [3, 2, 1, 2, 3, 4, 3, 2, 1, 2]
 ACCOUNT = AccountConfig("DEMO", "USD", 0, 100)
-CONFIG = StrategyConfig("DEMO", fast=2, slow=3)
+CONFIG = StrategyConfig("DEMO", fast=2, slow=3, cash_buffer_percent=0)
 
 
 def snapshot(prices=PRICES, openings=None, scales=None):
@@ -204,6 +204,91 @@ def test_scaled_prices_compare_exactly():
 
 def test_fee_included_in_percent_budget():
     account = AccountConfig("DEMO", "USD", 0, 100, 2)
-    run = run_strategy(snapshot([3, 3]), "buy_and_hold", StrategyConfig("DEMO", 50), account=account)
+    run = run_strategy(snapshot([3, 3]), "buy_and_hold", StrategyConfig("DEMO", 50, cash_buffer_percent=0), account=account)
     assert run.replay.fills[0].order.quantity == 16  # 16*3 + 2 = 50
     assert run.replay.state.balances == Balances(50, 16, 2)
+
+
+@pytest.mark.parametrize("buffer", [-1, 21, 1.5, True, "2", None])
+def test_invalid_cash_buffer_rejected(buffer):
+    with pytest.raises(ValueError, match="cash_buffer_percent must be an integer from 0 to 20"):
+        StrategyConfig("DEMO", cash_buffer_percent=buffer)
+
+
+@pytest.mark.parametrize("name", ["buy_and_hold", "sma_crossover"])
+@pytest.mark.parametrize("gap_open,buffer,quantity,status", [
+    (10201, None, 97, "filled"),  # Default 2% reserve absorbs a 1% gap from 10100.
+    (10605, None, 97, "insufficient_cash"),  # 5% gap exhausts actual cash.
+    (10201, 0, 99, "insufficient_cash"),  # Explicit zero restores original sizing.
+    (10605, 20, 79, "filled"),  # Upper boundary is supported.
+])
+def test_cash_buffer_gap_fill_and_recorded_rejection(name, gap_open, buffer, quantity, status):
+    prices = [10100, 10100] if name == "buy_and_hold" else [10000, 10000, 10000, 10000, 10100, 10100]
+    openings = prices.copy()
+    openings[-1] = gap_open
+    config = StrategyConfig("DEMO", fast=2, slow=3,
+                            **({} if buffer is None else {"cash_buffer_percent": buffer}))
+    account = AccountConfig("DEMO", "USD", 2, 1_000_000)
+    data = snapshot(prices, openings=openings, scales=[2]*len(prices))
+    run = run_strategy(data, name, config, account=account)
+    outcome, = run.replay.state.outcomes
+    assert outcome.order.quantity == quantity
+    assert outcome.timestamp == data.candles[-1].market_timestamp
+    assert outcome.status == status
+    if status == "filled":
+        fill, = run.replay.fills
+        assert fill.price == gap_open
+        assert fill.gross == quantity * gap_open
+        assert run.replay.state.balances == Balances(1_000_000 - quantity * gap_open, quantity)
+    else:
+        assert not run.replay.fills
+        assert run.replay.state.balances == Balances(1_000_000)
+
+
+@pytest.mark.parametrize("stage", ["initialize", "observe", "decide"])
+def test_failed_strategy_lifecycle_always_disposes(stage):
+    lifecycle = []
+
+    class Failing:
+        def initialize(self, config):
+            lifecycle.append("initialize")
+            if stage == "initialize":
+                raise RuntimeError("initialization failed")
+
+        def observe(self, state):
+            lifecycle.append("observe")
+            if stage == "observe":
+                raise RuntimeError("observation failed")
+
+        def decide(self):
+            lifecycle.append("decide")
+            raise RuntimeError("decision failed")
+
+        def reset(self):
+            pass
+
+        def dispose(self):
+            lifecycle.append("dispose")
+
+    name = f"failure_cleanup_{stage}"
+    register_strategy(name, Failing)
+    with pytest.raises(RuntimeError, match="failed"):
+        run_strategy(snapshot(), name, CONFIG, account=ACCOUNT)
+    expected = ["initialize", "observe", "decide"]
+    assert lifecycle == expected[:expected.index(stage) + 1] + ["dispose"]
+
+
+@pytest.mark.parametrize("allocation,buffer,fee,quantity,cash", [
+    (50, 2, 2, 15, 53),  # floor(50 * .98)=49; 15*3 + 2=47.
+    (50, 20, 2, 12, 62),  # Budget 40 includes the fee; 13 units cost 41.
+    (1, 20, 0, 0, 100),  # Reserve floors the one-unit budget to zero.
+    (100, 2, 99, 0, 100),  # Fee alone exceeds the buffered budget.
+])
+def test_cash_buffer_allocation_and_fee_budget(allocation, buffer, fee, quantity, cash):
+    config = StrategyConfig("DEMO", allocation, cash_buffer_percent=buffer)
+    account = AccountConfig("DEMO", "USD", 0, 100, fee)
+    run = run_strategy(snapshot([3, 3]), "buy_and_hold", config, account=account)
+    assert run.replay.state.balances == Balances(cash, quantity, fee if quantity else 0)
+    assert len(run.replay.fills) == int(quantity > 0)
+    if quantity:
+        assert run.replay.fills[0].order.quantity == quantity
