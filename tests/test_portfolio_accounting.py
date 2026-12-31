@@ -152,6 +152,17 @@ def test_invalid_quantity_consumes_order_at_submission(quantity):
     assert views[1].balances == Balances(1000)
 
 
+def test_rejected_order_does_not_retain_mutable_quantity():
+    quantity = [1]
+    result, views = run([(1, 1, 2)] * 2, [Order("bad", "buy", quantity), None])
+    quantity.append(2)
+    outcome = result.state.outcomes[0]
+    assert views[1].outcomes == (outcome,)
+    assert outcome.order.quantity is None
+    assert outcome.status == "invalid_quantity"
+    assert not result.fills
+
+
 @pytest.mark.parametrize("changes", [
     {"instrument_id": "OTHER"}, {"currency": "EUR"}, {"adjustment": "split_adjusted"},
     {"adjustment": "total_return"}, {"high": LIMIT + 1},
@@ -209,6 +220,34 @@ def test_mark_overflow_on_same_candle_as_successful_fill():
     assert (result.status, result.error_phase, result.state.equity) == ("range_error", "marking", None)
     assert result.state.balances == Balances(LIMIT - 1, 1, 0)
     assert result.state.outcomes[0].status == "filled"
+
+
+@pytest.mark.parametrize(("bars", "orders", "fee", "before"), [
+    pytest.param(
+        [(0, 0, 2), (LIMIT, LIMIT, 2)], [Order("limit", "buy", 2)],
+        0, Balances(LIMIT), id="eligible-gross",
+    ),
+    pytest.param(
+        [(0, 0, 2)] * 3, [Order("entry", "buy", LIMIT), Order("limit", "buy", 1)],
+        0, Balances(LIMIT, LIMIT), id="holdings",
+    ),
+    pytest.param(
+        [(0, 0, 2), (0, 0, 2), (1, 1, 2)], [Order("entry", "buy", 1), Order("limit", "sell", 1)],
+        (LIMIT + 1) // 2, Balances((LIMIT - 1) // 2, 1, (LIMIT + 1) // 2), id="fees",
+    ),
+])
+def test_individual_settlement_bounds_are_atomic(bars, orders, fee, before):
+    result, views = run(bars, orders, replace(CONFIG, starting_cash=LIMIT, fee=fee))
+    assert result.status == "range_error" and result.error_phase == "settlement"
+    assert result.error_time == START + timedelta(minutes=len(bars) - 1)
+    assert len(views) == len(orders)
+    assert result.state.equity is None
+    assert result.state.balances == views[-1].balances == before
+    assert [fill.order for fill in result.fills] == orders[:-1]
+    rejection = result.state.outcomes[-1]
+    assert (rejection.order, rejection.timestamp, rejection.status) == (
+        orders[-1], result.error_time, "range_error",
+    )
 
 
 def test_empty_snapshot_keeps_initial_balance():

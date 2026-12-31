@@ -1,7 +1,7 @@
 # Master Engineering Issue Register v1.1
 
 Status: DRAFT
-Last updated: 2026-12-12
+Last updated: 2026-12-31
 
 *EquiTerm 2.0 (placeholder name) · 12 December 2026 · Companion to the PRD v0.3 and AI Trading Agents v0.1*
 
@@ -80,15 +80,15 @@ These four unlock the most work. Settle them first.
 
 | ID | Problem | Proposed solution | Pri | Status | Depends on | Acceptance criteria |
 | --- | --- | --- | --- | --- | --- | --- |
-| SIM-001 | Look-ahead bias | [Draft timing contract](SIM-001_Timing_Contract.md) for closed-candle visibility, next-open fills and dataset boundaries. | P0 | In progress | None | [Replay acceptance tests](../tests/test_simulation_timing.py) pass against the engine |
-| SIM-002 | Strategy math undefined | Formal spec per strategy: formulas, warm-up, entry and exit rules, default parameters. | P0 | Open | None | Spec reviewed, reference outputs computed independently |
+| SIM-001 | Look-ahead bias | [Replay timing contract](SIM-001_Timing_Contract.md) for closed-candle visibility, next-open fills and dataset boundaries. | P0 | Validated | None | [Replay acceptance tests](../tests/test_simulation_timing.py) pass against the engine |
+| SIM-002 | Strategy math undefined | [Draft strategy mathematics](design/03_Trading_Strategy_Mathematics.md): buy-and-hold and SMA crossover, warm-up, entry/exit, sizing and hand-calculated examples. | P0 | Implemented unvalidated | None | `test_sma_hand_reference_indicators_and_signals`, `test_buy_and_hold_hand_reference_through_engine`, `test_sma_hand_reference_through_engine_and_gap_rejection`, `test_flat_equality_and_warm_up` pass. Hand reference values are independent of strategy code; specification review remains pending. |
 | SIM-003 | Strategy representation | Visual builder and predefined strategies emit a versioned, validated JSON rule spec. RL models and future code strategies implement the strategy interface directly. | P0 | Open | SIM-004 | Invalid specs rejected before execution |
-| SIM-004 | No common interface | One interface (initialize, observe, decide, reset, dispose) returning one decision format. Risk, execution and ledger never depend on the decision source. | P0 | Open | None | Rule, RL and test strategies run through the same engine |
-| SIM-005 | Money math and precision | [Draft portfolio accounting contract and proposed acceptance tests](SIM-005_Portfolio_Accounting.md) | P0 | In progress | None | Tests: equity invariant, cash conservation, position reconciliation from trade log, fee totals |
-| SIM-006 | Fill realism | One documented model: fixed fee, slippage in basis points, full fills, gap-aware stops. Pluggable later. | P0 | Open | SIM-001 | Same model used in engine and RL training |
+| SIM-004 | No common interface | Name-registered initialize/observe/decide/reset/dispose protocol, immutable standard decisions and generic replay adapter. Risk, execution and ledger never depend on the decision source. | P0 | In progress | None | `test_buy_and_hold_hand_reference_through_engine`, `test_sma_hand_reference_through_engine_and_gap_rejection`, `test_registered_interface_cannot_see_next_candle_and_is_disposed`, `test_identical_inputs_produce_identical_decisions`, `test_invalid_strategy_config_rejected`, `test_reset_dispose_and_reinitialize` pass. Rule and RL implementations remain outstanding. |
+| SIM-005 | Money math and precision | [Portfolio accounting contract](SIM-005_Portfolio_Accounting.md) | P0 | Validated | None | Tests: equity invariant, cash conservation, position reconciliation from trade log, fee totals |
+| SIM-006 | Fill realism | One documented model: fixed fee, slippage in basis points, full fills, gap-aware stops. Pluggable later. | P0 | In progress | SIM-001 | Same model used in engine and RL training |
 | SIM-007 | Reproducibility | Immutable snapshot with checksum, pinned engine version, seeded RNG, recorded-decision replay. Execution reproducibility is mandatory: identical datasets and identical recorded decisions give identical canonical financial results. Export timestamps, timings and hardware info are excluded from the comparison. | P0 | In progress | SIM-004 | Same inputs twice give identical canonical results (volatile metadata excluded) |
 | SIM-008 | Unfair agent comparison | Two modes: controlled (identical info, costs, triggers) and native (natural frequency). Kept separate. | P1 | Open | SIM-004 | Benchmark reports state which mode was used |
-| SIM-009 | Orders and risk edge cases | Deterministic risk engine: cash, holdings, limits, duplicate orders. No leverage or shorting in MVP. | P0 | Open | SIM-005 | Rejection reasons recorded and tested |
+| SIM-009 | Orders and risk edge cases | Deterministic risk engine: cash, holdings, limits, duplicate orders. No leverage or shorting in MVP. | P0 | In progress | SIM-005 | Rejection reasons recorded and tested |
 | SIM-010 | Snapshot format undefined | Define format, compression, schema version, checksum, size cap. | P0 | In progress | DATA-006 | Format spec plus round-trip test |
 
 ## Register: Browser (BRW)
@@ -233,4 +233,40 @@ Status applies to the full register acceptance criterion. The synthetic fixture 
 | DATA-013 | Gateway status is always synthetic even with an injected provider, and nonempty output is marked complete without a coverage result | Carry origin and coverage from the provider result and validate snapshot and candle metadata consistency | P1 | Open | DATA-003, DATA-008 | Injected fixtures exercise real, synthetic, partial and unavailable responses and reject contradictory metadata |
 | BE-012 | PR-001 Compose configuration parses, but the stack has no automated startup smoke test | Add a Docker-enabled CI smoke job that checks PostgreSQL and Redis readiness and exercises gateway health and snapshot routes | P1 | Open | None | CI builds and starts the stack, passes the readiness and HTTP checks, and tears down the stack |
 
-Additional gaps belong to existing issues. SIM-001 must gate access to open-stamped OHLC until the bar closes. SIM-010 must reject a well-formed digest that fails recomputation. DATA-011 must validate timezone identifiers. DATA-003 must define provenance and timestamp semantics for empty and non-market responses.
+At PR-001 review time, SIM-001 still needed closed-candle visibility. The accounting review below records its subsequent validation. SIM-010 must reject a well-formed digest that fails recomputation. DATA-011 must validate timezone identifiers. DATA-003 must define provenance and timestamp semantics for empty and non-market responses.
+
+## Accounting review evidence · 13 December 2026
+
+Reviewed implementation `05d952c`. The full pytest run passed 96 tests, including 41 portfolio accounting and 18 replay timing cases. The [independent review package](reviews/SIM-005-accounting-review.zip) contains the contracts, patch, tests, verbose output and review request. Independent reviewer sign-off is pending.
+
+| Issue | Evidence against the register criterion | Remaining work |
+| --- | --- | --- |
+| SIM-001 · Validated | All replay acceptance tests pass through the engine, including closed-prefix visibility, retained history, adjacent and weekend fills, final expiry, and pre-callback input rejection. | Replay relies on verified gateway coverage and the pinned calendar revision. |
+| SIM-005 · Validated | Whole-unit buys and sells settle at the next open using integer minor units, aggregate half-even rounding and a fixed fee. `test_reconcile_every_decision_against_trade_log` independently reconstructs equity, cash, holdings and fee totals at every decision from fills and market prices. | The four named invariant checks pass. Independent review of precision and overflow boundaries is pending. |
+| SIM-004 · In progress | PR-002 adds the registered lifecycle and standard decision adapter. `test_buy_and_hold_hand_reference_through_engine`, `test_sma_hand_reference_through_engine_and_gap_rejection` and `test_registered_interface_cannot_see_next_candle_and_is_disposed` exercise built-ins and an independent protocol implementation through existing replay. | Rule and RL strategies must run through the same interface. |
+| SIM-006 · In progress | Full fills, next-open pricing and fixed fees run in replay. | Basis-point slippage, gap-aware stops and evidence of a shared model in RL training are outstanding. |
+| SIM-007 · In progress | Repeating a mixed fixed decision sequence produces identical in-memory outcomes, fills and balances. | Pin engine versions and demonstrate recorded-decision replay against canonical serialized results. |
+| SIM-009 · In progress | Both cases of `test_oversell_rejected_before_gross_checks` return `insufficient_holdings` before gross overflow or a positive gross rounding to zero. Cash 898, one unit and cumulative fees 2 survive the rejection. The next close exposes it and a later valid sell fills. | Duplicate IDs currently raise an interface error. Define and test the remaining order limits and their recorded rejection reasons. |
+
+### Accounting review findings · 16 December 2026
+
+Checked the cases in the review package against `7c94c39` and verified the fix in the working tree. The ZIP contains the review request and existing test evidence. External reviewer sign-off remains pending.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Half-even settlement and marking | Pass | At scale 3 and exponent 2, 1005 for one unit gives 100.5 → 100, and three units give 301.5 → 302. A half-minor positive trade is rejected, a genuine zero-price trade can settle, and a half-minor mark can round to zero. The largest in-range value survives exact intermediate multiplication. `test_buy_at_open`, `test_sell_below_fee_or_settlement_precision`, `test_large_exact_intermediate_at_highest_supported_scale`. |
+| Balance reconciliation | Pass | Buying three at 125 with fee 2 from cash 1000 leaves cash 623 and equity 1043 at a mark of 140. Selling three at 140 with fee 2 leaves cash and equity 1041, holdings zero and fees four. `test_reconcile_every_decision_against_trade_log` uses rational arithmetic and checks every close, including rejections and expiry. |
+| Rejection precedence | Pass | `test_oversell_rejected_before_gross_checks` confirms both oversells reject at the next open and preserve cash 898, holdings one and fees two. Invalid quantity is recorded at submission. An eligible sale whose proceeds fall short of its fee settles only if cash covers the difference. |
+| Overflow atomicity | Pass | `test_individual_settlement_bounds_are_atomic` covers eligible gross, holdings and cumulative fees. Each fails at the next open and preserves, respectively, balances `(MAX, 0, 0)`, `(MAX, MAX, 0)` and `((MAX − 1)/2, 1, (MAX + 1)/2)` in cash, holdings, fees order. Existing cash and marking tests confirm that an earlier or same-open fill survives a failed mark and the close callback is skipped. |
+| Immutable rejection history | Found and fixed | Mutating a list after its order was rejected previously changed the quantity visible in retained account views. Unsupported quantity objects now record `None` and retain the same immediate `invalid_quantity` outcome. `test_rejected_order_does_not_retain_mutable_quantity` verifies the history remains stable and no trade posts. |
+
+### PR-002 completion verification · 31 December 2026
+
+The [completion report](PR-002_Strategy_Interface.md) records the reviewed scope
+and remaining approval items. Local verification passed all 147 tests, including
+47 strategy cases. The existing cash-buffer extension is covered for both
+built-ins, gap fills/rejections, configuration bounds, allocation and fee budgets.
+The runner now disposes partially initialized strategies; regression cases cover
+initialization, observation and decision failures. SIM-002 remains Implemented
+unvalidated pending specification review. SIM-004 remains In progress pending
+rule and RL integration in their respective workstreams.
