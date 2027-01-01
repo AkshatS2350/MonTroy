@@ -115,11 +115,18 @@ def replay(
         submitted = decide(closing, snapshot.candles[:count], state)
         if submitted is None:
             continue
-        if not isinstance(submitted, Order) or submitted.order_id in seen_ids:
-            raise ValueError("Expected an Order with a unique ID")
+        if not isinstance(submitted, Order):
+            raise ValueError("Expected an Order or None")
+        if submitted.order_id in seen_ids:
+            outcomes.append(Outcome(submitted, closing, "duplicate_order_id"))
+            continue
         seen_ids.add(submitted.order_id)
         if not submitted.valid_quantity:
             outcomes.append(Outcome(submitted, closing, "invalid_quantity"))
+        elif account.max_order_quantity is not None and submitted.quantity > account.max_order_quantity:
+            outcomes.append(Outcome(submitted, closing, "order_quantity_limit"))
+        elif account.max_pending_orders is not None and len(pending) >= account.max_pending_orders:
+            outcomes.append(Outcome(submitted, closing, "pending_order_limit"))
         else:
             pending.append(submitted)
 

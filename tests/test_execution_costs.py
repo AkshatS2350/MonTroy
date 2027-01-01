@@ -128,8 +128,8 @@ def test_full_sell_slippage_rejects_positive_price_rounding_to_zero():
 def test_new_recording_pins_cost_model_and_replays_json_round_trip():
     data = dataset()
     saved = record_replay(data, trade_sequence, account=ACCOUNT)
-    assert saved.schema_version == "1.2"
-    assert saved.engine_version == "replay-1.2"
+    assert saved.schema_version == "1.3"
+    assert saved.engine_version == "replay-1.3"
     restored = ReplayRecording.model_validate_json(saved.model_dump_json())
     assert restored.account.slippage_bps == 25
     assert replay_recording(data, restored).state.balances == Balances(10184, 0, 4)

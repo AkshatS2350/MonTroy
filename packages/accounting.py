@@ -23,6 +23,9 @@ class AccountConfig:
     starting_cash: int
     fee: int = 0
     slippage_bps: int = 0
+    max_order_quantity: int | None = None
+    max_pending_orders: int | None = None
+    max_position_units: int | None = None
 
     def __post_init__(self):
         if not isinstance(self.instrument_id, str) or not self.instrument_id.strip():
@@ -35,6 +38,10 @@ class AccountConfig:
             raise ValueError("Starting cash and fee must be portable nonnegative integers")
         if not _bounded(self.slippage_bps, 10_000):
             raise ValueError("slippage_bps must be an integer from 0 to 10000")
+        for name in ("max_order_quantity", "max_pending_orders", "max_position_units"):
+            limit = getattr(self, name)
+            if limit is not None and not _bounded(limit):
+                raise ValueError(f"{name} must be a portable nonnegative integer or None")
 
     def validate_candle(self, candle: Candle) -> None:
         if (candle.instrument_id, candle.currency) != (self.instrument_id, self.currency):
@@ -95,7 +102,8 @@ class Outcome:
     order: Order
     timestamp: datetime
     status: Literal["filled", "expired", "invalid_quantity", "below_minor_unit",
-                  "insufficient_cash", "insufficient_holdings", "range_error"]
+                  "insufficient_cash", "insufficient_holdings", "range_error",
+                  "duplicate_order_id", "order_quantity_limit", "pending_order_limit", "position_limit"]
 
 
 @dataclass(frozen=True)
@@ -129,6 +137,9 @@ def settle(order: Order, opening: datetime, candle: Candle, balances: Balances,
     quantity = order.quantity
     if order.side == "sell" and quantity > balances.holdings:
         return balances, Outcome(order, opening, "insufficient_holdings"), None
+    if (order.side == "buy" and config.max_position_units is not None
+            and balances.holdings + quantity > config.max_position_units):
+        return balances, Outcome(order, opening, "position_limit"), None
     reference_price, scale = reference_quote if reference_quote is not None else (candle.open, candle.price_scale)
     price = execution_price(reference_price, order.side, config.slippage_bps)
     gross = minor_value(quantity, price, scale, config.currency_exponent)

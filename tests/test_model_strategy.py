@@ -1,7 +1,11 @@
 """Model outputs cannot bypass decision validation or the existing ledger."""
 
 from datetime import UTC, datetime, timedelta
+from functools import partial
 import json
+import multiprocessing
+from pathlib import Path
+from time import monotonic, sleep
 
 import pytest
 from hypothesis import given, strategies as st
@@ -123,6 +127,49 @@ def test_unvalidated_model_copy_cannot_coerce_boolean_allocation():
 def test_noncallable_provider_rejected():
     with pytest.raises(ValueError, match="callable"):
         ModelStrategy(None)
+
+
+def infer_with_first_close_stall(state, marker):
+    if len(state.history) == 1:
+        Path(marker).touch()
+        sleep(30)
+    return output(state, action="BUY" if len(state.history) <= 2 else "HOLD")
+
+
+def test_timed_inference_terminates_stalled_worker_and_recovers(tmp_path):
+    marker = tmp_path / "worker-started"
+    infer = partial(infer_with_first_close_stall, marker=marker)
+    children = {child.pid for child in multiprocessing.active_children()}
+    start = monotonic()
+    result = run_strategy_instance(dataset(), ModelStrategy(infer, timeout_seconds=3), CONFIG, account=ACCOUNT)
+    assert marker.exists()
+    assert monotonic() - start < 20
+    assert {child.pid for child in multiprocessing.active_children()} <= children
+    assert [d.action for d in result.decisions] == ["HOLD", "BUY", "HOLD", "HOLD"]
+    assert result.decisions[0].reason == "model_inference_timeout"
+    assert [f.order.order_id for f in result.replay.fills] == ["strategy-2"]
+    assert result.replay.state.balances == Balances(59, 4, 1)
+
+
+@pytest.mark.parametrize("timeout", [0, -1, True, float("inf"), float("nan"), "1", 86401])
+def test_timed_inference_requires_positive_finite_seconds(timeout):
+    with pytest.raises(ValueError, match="timeout_seconds"):
+        ModelStrategy(output, timeout_seconds=timeout)
+
+
+def timed_provider_error(state):
+    raise RuntimeError("private provider diagnostic")
+
+
+def test_timed_worker_failure_returns_generic_hold(capfd):
+    strategy = ModelStrategy(timed_provider_error, timeout_seconds=5)
+    strategy.initialize(CONFIG)
+    candle, *_ = dataset().candles
+    state = Observation(START + timedelta(minutes=1), (candle,), AccountView(Balances(100), 100, ()))
+    strategy.observe(state)
+    decision = strategy.decide()
+    assert (decision.action, decision.reason) == ("HOLD", "invalid_model_output")
+    assert "private provider diagnostic" not in str(capfd.readouterr())
 
 
 @given(payload=st.binary(max_size=128))

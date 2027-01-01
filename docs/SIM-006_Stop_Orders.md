@@ -9,8 +9,9 @@ register. RL integration and higher-level strategy controls remain separate work
 the existing market-order behavior when `stop_price` is absent. A stop price is
 a strict nonnegative integer within the portable bound, expressed in major units
 as `stop_price / 10**stop_price_scale`; scale is a strict integer from 0 to 9.
-Nonzero scale without a stop price is rejected. Quantity and unique-ID rules are
-unchanged. Invalid quantities reject immediately, even if the trigger is distant.
+Nonzero scale without a stop price is rejected. The [risk controls](SIM-009_Risk_Controls.md)
+apply at submission and settlement. Invalid quantities reject immediately, even
+if the trigger is distant.
 
 A valid stop activates on the next supplied candle, never on the candle whose
 closing callback submits it. It remains pending until the first trigger or end
@@ -67,7 +68,7 @@ fill is 9.00, represented at the close. Slippage/fees then apply to those refere
 
 ## Recordings and scope
 
-New recordings pin schema `1.2` / engine `replay-1.2` and include stop fields.
+Recordings from schema `1.2` / engine `replay-1.2` onward include stop fields.
 Schema `1.0` and `1.1` market recordings remain readable; stop orders cannot be
 labeled as either older version. Market orders omit unused stop fields from
 canonical financial results, preserving legacy result bytes. Stop results include

@@ -28,6 +28,19 @@ MUTATIONS = (
      "if False:", "tests/test_market_gateway.py"),
     ("provider identity", "services/market_gateway/main.py", "(candle.instrument_id, candle.exchange, candle.interval)",
      "(request.instrument_id, candle.exchange, candle.interval)", "tests/test_provider_contract.py"),
+    ("unfinished candle", "services/market_gateway/main.py",
+     "if candle.retrieved_at.astimezone(UTC) >= candle.market_timestamp.astimezone(UTC) + duration)",
+     "if True)", "tests/test_provider_contract.py"),
+    ("overlapping schedule", "services/market_gateway/main.py",
+     "right.astimezone(UTC) - left.astimezone(UTC) < duration",
+     "right.astimezone(UTC) - left.astimezone(UTC) < timedelta(0)", "tests/test_provider_contract.py"),
+    ("exchange-local date", "services/market_gateway/main.py",
+     "if not request.start <= local_date <= request.end:", "if False:", "tests/test_provider_contract.py"),
+    ("blank instrument", "packages/market_data.py", "if not value.strip():", "if False:",
+     "tests/test_provider_contract.py"),
+    ("strategy allocation cap", "packages/strategy_runner.py",
+     "or not 0 <= decision.allocation_percent <= config.allocation_percent",
+     "or not 0 <= decision.allocation_percent <= 100", "tests/test_strategies.py"),
 )
 
 

@@ -82,13 +82,13 @@ These four unlock the most work. Settle them first.
 | --- | --- | --- | --- | --- | --- | --- |
 | SIM-001 | Look-ahead bias | [Replay timing contract](SIM-001_Timing_Contract.md) for closed-candle visibility, next-open fills and dataset boundaries. | P0 | Validated | None | [Replay acceptance tests](../tests/test_simulation_timing.py) pass against the engine |
 | SIM-002 | Strategy math undefined | [Draft strategy mathematics](design/03_Trading_Strategy_Mathematics.md): buy-and-hold and SMA crossover, warm-up, entry/exit, sizing and hand-calculated examples. | P0 | Implemented unvalidated | None | `test_sma_hand_reference_indicators_and_signals`, `test_buy_and_hold_hand_reference_through_engine`, `test_sma_hand_reference_through_engine_and_gap_rejection`, `test_flat_equality_and_warm_up` pass. Hand reference values are independent of strategy code; specification review remains pending. |
-| SIM-003 | Strategy representation | Visual builder and predefined strategies emit a versioned, validated JSON rule spec. RL models and future code strategies implement the strategy interface directly. | P0 | In progress | SIM-004 | [JSON rule backend](SIM-003_Strategy_Rules.md) rejects invalid specs before execution; predefined templates and interpreter verified in `tests/test_strategy_rules.py`. Visual builder UI remains outstanding. |
+| SIM-003 | Strategy representation | [Rule builder and predefined strategies](SIM-003_Strategy_Rules.md) emit a versioned, validated JSON rule spec. RL models and future code strategies implement the strategy interface directly. | P0 | Validated | SIM-004 | Browser editor import and export use the execution parser. Route and template round trips, invalid and oversized input, and interpreter parity are covered by local tests. |
 | SIM-004 | No common interface | Name-registered or directly constructed initialize/observe/decide/reset/dispose protocol implementations, immutable standard decisions and generic replay adapter. Risk, execution and ledger never depend on the decision source. | P0 | In progress | None | Built-in lifecycle, isolation and deterministic-decision tests pass. JSON rule strategies now use the same `run_strategy_instance` adapter; parity and lifecycle tests pass in `tests/test_strategy_rules.py`. RL integration remains outstanding. |
 | SIM-005 | Money math and precision | [Portfolio accounting contract](SIM-005_Portfolio_Accounting.md) | P0 | Validated | None | Tests: equity invariant, cash conservation, position reconciliation from trade log, fee totals |
 | SIM-006 | Fill realism | [Execution cost model](SIM-006_Execution_Costs.md): fixed fee, adverse basis-point slippage, full fills and [gap-aware stop-market orders](SIM-006_Stop_Orders.md). | P0 | In progress | SIM-001 | Slippage, sizing, stop triggers/event ordering and recording compatibility pass `tests/test_execution_costs.py` and `tests/test_stop_orders.py`. Evidence of the same model in RL training remains outstanding. |
 | SIM-007 | Reproducibility | Immutable snapshot with checksum, pinned engine version, seeded RNG, recorded-decision replay. Execution reproducibility is mandatory: identical datasets and identical recorded decisions give identical canonical financial results. Export timestamps, timings and hardware info are excluded from the comparison. | P0 | Validated | SIM-004 | Python recorded-order playback passes the canonical result criterion; see [contract and limits](SIM-007_Recorded_Replay.md) and `tests/test_replay_recording.py`. Browser and cross-runtime compatibility remain future validation. |
 | SIM-008 | Unfair agent comparison | Two modes: controlled (identical info, costs, triggers) and native (natural frequency). Kept separate. | P1 | Open | SIM-004 | Benchmark reports state which mode was used |
-| SIM-009 | Orders and risk edge cases | Deterministic risk engine: cash, holdings, limits, duplicate orders. No leverage or shorting in MVP. | P0 | In progress | SIM-005 | Rejection reasons recorded and tested |
+| SIM-009 | Orders and risk edge cases | [Replay risk controls](SIM-009_Risk_Controls.md) enforce cash, holdings, optional quantity/pending/position limits and duplicate IDs. | P0 | Validated | SIM-005 | Rejections, unchanged balances and versioned playback verified locally. |
 | SIM-010 | Snapshot format undefined | Define format, compression, schema version, checksum, size cap. | P0 | In progress | DATA-006 | Format spec plus round-trip test |
 
 ## Register: Browser (BRW)
@@ -112,13 +112,13 @@ These four unlock the most work. Settle them first.
 | AI-003 | RL overfitting and data leakage | Chronological train, validation and test splits. Always compare with buy-and-hold and the deterministic strategies on unseen periods. | P0 | Open | SIM-002 | Report on unseen data includes all baselines |
 | AI-004 | Reward design | Candidate: return after costs, then test extra terms (drawdown, volatility). Costs already penalize turnover, so any extra penalty needs evidence. | P0 | Open | AI-003 | Chosen reward justified by experiments |
 | AI-005 | Cross-device float differences | Decision replay, deterministic tie-break (prefer HOLD on near-ties), tolerance study across CPU, WASM, GPU. | P1 | Open | SIM-007 | Replay reproduces trades exactly |
-| AI-006 | Invalid model output | [Validated model-decision adapter](AI-006_Model_Decisions.md), existing ledger checks and HOLD fallback on malformed output or inference exception. | P0 | In progress | SIM-009 | 31 adapter cases cover malformed-output rejection, valid shared execution and cleanup. Hard inference deadlines and trained-model integration remain open; HOLD does not cancel previously pending orders. |
+| AI-006 | Invalid model output | [Validated model-decision adapter](AI-006_Model_Decisions.md) with an opt-in process deadline, ledger checks and HOLD fallback. | P0 | Validated | SIM-009 | Windows tests cover malformed outputs, real worker timeouts, worker cleanup and next-close recovery. Trained-model adoption remains part of RL integration. |
 | AI-007 | Model updates breaking old sessions | Version weights, features, preprocessing and runtime independently. Store them in session exports. | P1 | Open | SIM-007 | Old session replays after a model update |
 | AI-008 | LLM cost and leakage | Batched multi-stock decision per simulated day, post-training-cutoff evaluation only when the cutoff is verified (else label leakage risk), tools disabled. | P2 | Open | AI-001 | Inference budget estimated before the run starts |
 | AI-009 | Sentiment reproducibility and timing | Score once at ingestion. Store score, raw output, model and prompt version, published\_at and available\_at. Simulations read stored scores only. Gemini or FinBERT behind one interface. | P2 | Open | DATA-002 | No API call during simulation |
 | AI-010 | Prompt injection from news | Treat text as data, schema-validate outputs, restrict tools, enforce timeouts. Mandatory only once a text-processing AI feature ships. | P1 | Open | AI-009 (applies once text-processing AI ships) | Injection test set does not alter outputs |
 | AI-011 | Data licence may not permit ML training or distribution of derived weights | Before any training run, verify the data licence permits ML training and distribution of derived weights. Model and runtime licences are tracked in AI-013. | P0 | Open | DATA-002 | Written confirmation recorded before any training run |
-| AI-012 | Observation and action spaces undefined | Define normalized features, discrete BUY, SELL, HOLD, and deterministic position sizing. | P0 | Open | SIM-002 | Spec versioned and shared by training and engine |
+| AI-012 | Observation and action spaces undefined | [Versioned RL observation and action contract](AI-012_RL_Observation_Actions.md) and shared Python encoder and action adapter. | P0 | In progress | SIM-002 | Golden vectors and runner integration pass locally. The shared implementation is available to training and inference. Trained policy adoption and cross-runtime parity remain open. |
 
 ## Register: Backend and operations (BE)
 
@@ -351,3 +351,19 @@ regression: **282 passed**, including **34 stop-order cases**;
 versions 1.0 and 1.1. SIM-006 remains In progress solely for its outstanding
 shared-RL-model criterion; broader strategy controls and pending-order limits
 are separate scope. See the [stop contract](SIM-006_Stop_Orders.md).
+
+### Regression hardening evidence - 2 January 2027
+
+Closed five reproducible defects within the current synthetic gateway and
+common strategy runner: unfinished-bar completeness, overlapping schedules,
+exchange-local date bounds, blank instrument IDs, and allocation-cap bypass.
+Regression suites are `tests/test_provider_contract.py` and
+`tests/test_strategies.py`; the expanded isolated mutation gate kills all five
+new mutations and all six existing ones. Both regular and extended local
+suites passed 393 tests; combined statement/branch coverage was 97%.
+
+This strengthens the local evidence for DATA-006, DATA-009, DATA-011, SIM-001
+and SIM-004 without closing their broader outstanding acceptance criteria.
+Authoritative session metadata, real-provider compatibility, live infrastructure,
+and remote workflow verification remain distinct deliverables. See
+[Backend_Verification.md](Backend_Verification.md).

@@ -11,7 +11,7 @@ from packages.market_data import Candle, CandleRequest, ResponseStatus, make_sna
 from packages.strategy_interface import (
     Decision, Observation, StrategyConfig, create_strategy, register_strategy,
 )
-from packages.strategy_runner import run_strategy
+from packages.strategy_runner import run_strategy, run_strategy_instance
 
 
 START = datetime(2026, 1, 2, 9, 30, tzinfo=UTC)
@@ -112,6 +112,39 @@ def test_invalid_decision_disposes_strategy():
     with pytest.raises(ValueError, match="Invalid strategy decision"):
         run_strategy(snapshot(), "invalid_decision_probe", CONFIG, account=ACCOUNT)
     assert disposed == [True]
+
+
+@pytest.mark.parametrize("cap,allocation,valid", [
+    (0, 1, False), (10, 11, False), (10, 100, False),
+    (0, 0, True), (10, 5, True), (10, 10, True),
+])
+def test_custom_strategy_decision_cannot_exceed_configured_allocation(cap, allocation, valid):
+    class AllocationProbe:
+        disposed = False
+
+        def initialize(self, config):
+            self.config = config
+
+        def observe(self, state):
+            self.state = state
+
+        def decide(self):
+            return Decision("BUY", self.config.instrument_id, allocation,
+                            "allocation probe", self.state.decision_timestamp)
+
+        def dispose(self):
+            self.disposed = True
+
+    strategy = AllocationProbe()
+    config = StrategyConfig("DEMO", allocation_percent=cap, cash_buffer_percent=0)
+    if valid:
+        run = run_strategy_instance(snapshot([1, 1]), strategy, config, account=ACCOUNT)
+        assert run.decisions[0].allocation_percent == allocation
+        assert sum(fill.gross for fill in run.replay.fills) == allocation
+    else:
+        with pytest.raises(ValueError, match="Invalid strategy decision"):
+            run_strategy_instance(snapshot([1, 1]), strategy, config, account=ACCOUNT)
+    assert strategy.disposed
 
 
 def test_registered_interface_cannot_see_next_candle_and_is_disposed():

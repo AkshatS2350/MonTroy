@@ -12,7 +12,7 @@ from packages.market_data import Candle, Contract, Snapshot, canonical_json
 from packages.simulation import ReplayResult, replay
 
 
-ENGINE_VERSION = "replay-1.2"
+ENGINE_VERSION = "replay-1.3"
 
 
 class RecordedAccount(Contract):
@@ -22,6 +22,9 @@ class RecordedAccount(Contract):
     starting_cash: StrictInt
     fee: StrictInt
     slippage_bps: StrictInt = 0
+    max_order_quantity: StrictInt | None = None
+    max_pending_orders: StrictInt | None = None
+    max_position_units: StrictInt | None = None
 
     @model_validator(mode="after")
     def validate_account(self):
@@ -48,8 +51,8 @@ class RecordedStep(Contract):
 
 
 class ReplayRecording(Contract):
-    schema_version: Literal["1.0", "1.1", "1.2"] = "1.2"
-    engine_version: Literal["replay-1.0", "replay-1.1", "replay-1.2"] = ENGINE_VERSION
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3"] = "1.3"
+    engine_version: Literal["replay-1.0", "replay-1.1", "replay-1.2", "replay-1.3"] = ENGINE_VERSION
     snapshot_checksum: str = Field(pattern=r"^[a-f0-9]{64}$")
     account: RecordedAccount
     steps: tuple[RecordedStep, ...]
@@ -61,10 +64,17 @@ class ReplayRecording(Contract):
             raise ValueError("Recording schema and engine versions must match")
         if self.engine_version == "replay-1.0" and self.account.slippage_bps != 0:
             raise ValueError("Legacy replay-1.0 recordings require zero slippage")
-        if self.engine_version != "replay-1.2" and any(
-            step.order is not None and step.order.stop_price is not None for step in self.steps
-        ):
-            raise ValueError("Stop orders require replay-1.2")
+        if self.schema_version in ("1.0", "1.1"):
+            if any(step.order is not None and step.order.stop_price is not None for step in self.steps):
+                raise ValueError("Stop orders require replay-1.2 or later")
+        if self.schema_version != "1.3":
+            limits = (self.account.max_order_quantity, self.account.max_pending_orders,
+                      self.account.max_position_units)
+            if any(limit is not None for limit in limits):
+                raise ValueError("Risk limits require replay-1.3")
+            order_ids = [step.order.order_id for step in self.steps if step.order is not None]
+            if len(order_ids) != len(set(order_ids)):
+                raise ValueError("Duplicate order outcomes require replay-1.3")
         return self
 
 

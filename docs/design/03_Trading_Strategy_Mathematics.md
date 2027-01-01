@@ -30,7 +30,11 @@ ledger account view. No strategy receives the snapshot or future candles.
 The immutable decision contains `action` (BUY/SELL/HOLD), `instrument_id`,
 `allocation_percent`, nonempty `reason`, and `decision_timestamp` (UTC close).
 BUY uses allocation as an entry budget; SELL closes all holdings. HOLD has no
-order. The configured allocation is carried on every decision, including exits.
+order. Built-in strategies carry the configured allocation on every decision,
+including exits. Custom strategies and model adapters may choose a smaller
+allocation, but the common runner rejects decisions outside the inclusive range
+from 0 to the configured allocation. The allocation is a close-time entry budget,
+not a guarantee of realized next-open exposure.
 Strategies register as `buy_and_hold` and `sma_crossover`. The composition root
 imports `packages.strategies` to register them, then calls `run_strategy` by name.
 Replay and the runner do not import concrete strategies. Custom implementations

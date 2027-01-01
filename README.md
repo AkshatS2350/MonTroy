@@ -32,6 +32,8 @@ See the [fix log](docs/Fix_Log.md) for known errors and verified fixes.
 See the [PR-002 completion report](docs/PR-002_Strategy_Interface.md) for strategy interface scope, verification, and open review items.
 See [Recorded-decision replay](docs/SIM-007_Recorded_Replay.md) for saving and verifying execution results without rerunning a strategy.
 See [JSON strategy rules](docs/SIM-003_Strategy_Rules.md) for validated price/SMA rules and predefined strategy templates.
+Open [the rule builder](http://127.0.0.1:8000/rule-builder) while the gateway is running to build, validate and download a strategy.
+See the [RL observation and action contract](docs/AI-012_RL_Observation_Actions.md) for the versioned feature vector, action mask and conformance fixtures.
 See [Execution costs](docs/SIM-006_Execution_Costs.md) for configurable basis-point slippage, sizing, and recording compatibility.
 See [Stop-market orders](docs/SIM-006_Stop_Orders.md) for gap-aware triggers, event ordering, and pending-order expiry.
 See [Safe model decisions](docs/AI-006_Model_Decisions.md) for validated inference output and HOLD fallback behavior.

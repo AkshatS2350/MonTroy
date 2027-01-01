@@ -188,12 +188,15 @@ def test_account_instrument_must_match_request():
                account=replace(CONFIG, instrument_id="OTHER"))
 
 
-@pytest.mark.parametrize("orders", [
-    ["buy", None], [Order("same", "buy", 0), Order("same", "sell", 1)],
-])
-def test_strategy_interface_errors(orders):
+def test_non_order_callback_return_is_an_interface_error():
     with pytest.raises(ValueError):
-        run([(1, 1, 2)] * 2, orders)
+        run([(1, 1, 2)] * 2, ["buy", None])
+
+
+def test_invalid_quantity_consumes_order_id():
+    result, _ = run([(1, 1, 2)] * 2, [Order("same", "buy", 0), Order("same", "sell", 1)])
+    assert [outcome.status for outcome in result.state.outcomes] == ["invalid_quantity", "duplicate_order_id"]
+    assert not result.fills
 
 
 @pytest.mark.parametrize("phase", ["settlement", "marking"])

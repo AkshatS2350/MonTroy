@@ -31,7 +31,7 @@ def run_strategy_instance(snapshot, strategy: Strategy, config: StrategyConfig, 
                     or decision.instrument_id != config.instrument_id
                     or decision.decision_timestamp != now
                     or type(decision.allocation_percent) is not int
-                    or not 0 <= decision.allocation_percent <= 100
+                    or not 0 <= decision.allocation_percent <= config.allocation_percent
                     or not isinstance(decision.reason, str) or not decision.reason.strip()):
                 raise ValueError("Invalid strategy decision")
             decisions.append(decision)
