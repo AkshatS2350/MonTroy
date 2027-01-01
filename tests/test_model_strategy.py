@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 import json
 
 import pytest
+from hypothesis import given, strategies as st
 
 from packages.accounting import AccountConfig, AccountView, Balances
 from packages.market_data import Candle, CandleRequest, ResponseStatus, make_snapshot
@@ -122,3 +123,33 @@ def test_unvalidated_model_copy_cannot_coerce_boolean_allocation():
 def test_noncallable_provider_rejected():
     with pytest.raises(ValueError, match="callable"):
         ModelStrategy(None)
+
+
+@given(payload=st.binary(max_size=128))
+def test_generated_invalid_utf8_output_cannot_submit_order(payload):
+    # Prefix deliberately invalid UTF-8, even if the generated suffix is legal JSON.
+    result = run_strategy_instance(dataset(), ModelStrategy(lambda _: b"\xff" + payload),
+                                   CONFIG, account=ACCOUNT)
+    assert all(d.action == "HOLD" and d.reason == "invalid_model_output" for d in result.decisions)
+    assert not result.replay.fills and result.replay.state.balances == Balances(100)
+
+
+@given(value=st.one_of(st.floats(allow_nan=True, allow_infinity=True),
+                      st.integers(max_value=-1), st.integers(min_value=51), st.booleans()))
+def test_generated_invalid_model_allocations_never_trade(value):
+    result = run_strategy_instance(dataset(), ModelStrategy(lambda s: output(s, allocation_percent=value)),
+                                   CONFIG, account=ACCOUNT)
+    assert all(d.action == "HOLD" for d in result.decisions)
+    assert not result.replay.fills and result.replay.state.balances == Balances(100)
+
+
+@given(failures=st.integers(min_value=1, max_value=3))
+def test_model_can_recover_after_consecutive_errors(failures):
+    def infer(state):
+        if len(state.history) <= failures:
+            raise RuntimeError("private provider diagnostic")
+        return output(state, action="HOLD", reason="recovered")
+
+    result = run_strategy_instance(dataset(), ModelStrategy(infer), CONFIG, account=ACCOUNT)
+    assert [d.reason for d in result.decisions] == ["invalid_model_output"]*failures + ["recovered"]*(4-failures)
+    assert result.replay.state.balances == Balances(100) and not result.replay.fills

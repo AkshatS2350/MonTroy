@@ -36,6 +36,20 @@ Confirmed-empty snapshots have identical bodies and digests when the **normalize
 - Simulate a provider failure and a scheduled session with missing bars. Verify that neither produces a cacheable complete-empty snapshot. When caching is introduced, use a provider call counter to verify reuse for identical requests and a miss after a calendar revision change.
 - Replay the verified empty artifact and require an explicit no-market-data result and zero strategy decisions or fills when the simulator is available.
 
+## Provider integrity boundary (DATA-009, DATA-011, DATA-013)
+
+The current gateway accepts only synthetic candle origin. It validates the
+provider's schedule before fetching candles, requires aware, strictly ordered
+unique schedule timestamps, and revalidates each returned candle (including
+unvalidated model copies). Candle instrument, exchange, interval, advertised
+source and adjustment must match the request/capabilities; currency and timezone
+must be consistent across the dataset. Out-of-order, duplicate, unscheduled,
+malformed or contradictory data is rejected with HTTP 502 and `no-store`; valid
+ordered partial coverage remains explicitly partial and uncacheable. A real
+provider must define authoritative origin, currency/timezone and coverage metadata
+before enablement; consistency within a dataset does not independently establish
+official exchange metadata. This is not a mixed-source fallback implementation.
+
 ## Open design questions
 
 - TODO PROD-001 / DATA-001. Confirm the MVP market, provider, feed and upstream limits.

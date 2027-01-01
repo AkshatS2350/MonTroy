@@ -1,6 +1,6 @@
-# MonTroy PR-001
+# MonTroy Backend
 
-This foundation provides a FastAPI gateway for versioned synthetic candle snapshots, alongside local PostgreSQL and Redis containers.
+This foundation provides a FastAPI gateway for versioned synthetic candle snapshots, a single-instrument simulation and accounting engine, strategy rules and recorded replay, alongside local PostgreSQL and Redis containers. Real-provider, multi-instrument, browser and trained-RL integration remain separate workstreams.
 
 ## Run
 
@@ -35,3 +35,22 @@ See [JSON strategy rules](docs/SIM-003_Strategy_Rules.md) for validated price/SM
 See [Execution costs](docs/SIM-006_Execution_Costs.md) for configurable basis-point slippage, sizing, and recording compatibility.
 See [Stop-market orders](docs/SIM-006_Stop_Orders.md) for gap-aware triggers, event ordering, and pending-order expiry.
 See [Safe model decisions](docs/AI-006_Model_Decisions.md) for validated inference output and HOLD fallback behavior.
+
+## Backend verification
+
+The default suite includes deterministic Hypothesis property/state-machine tests,
+provider contract regression tests, replay metamorphic tests and AI-output fuzzing.
+
+```powershell
+python -m pip install -r requirements-test.txt
+python -m pytest -q --strict-config --strict-markers
+python -m scripts.check_financial_mutations
+```
+
+Install `requirements-quality.txt` to measure branch coverage and run local
+quality checks. CI runs Python tests on Linux and Windows, checks dependencies,
+workflow/secret scanning and the Compose HTTP contract; its scheduled/manual job
+uses extended generated tests and targeted mutations. See the [verification
+design](docs/Backend_Verification.md) for the current baseline and limitations,
+and the [MonTroy backend skill](docs/skills/montroy-backend/SKILL.md) for an
+importable skill document with engineering workflows and relevant skill references.

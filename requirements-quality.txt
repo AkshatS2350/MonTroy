@@ -1,0 +1,4 @@
+-r requirements-test.txt
+pytest-cov==7.0.0
+ruff==0.14.14
+pip-audit==2.9.0

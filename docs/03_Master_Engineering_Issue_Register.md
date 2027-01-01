@@ -1,7 +1,7 @@
 # Master Engineering Issue Register v1.1
 
 Status: DRAFT
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 
 *EquiTerm 2.0 (placeholder name) · 12 December 2026 · Companion to the PRD v0.3 and AI Trading Agents v0.1*
 
@@ -230,8 +230,33 @@ Status applies to the full register acceptance criterion. The synthetic fixture 
 
 | ID | Problem | Proposed solution | Pri | Status | Depends on | Acceptance criteria |
 | --- | --- | --- | --- | --- | --- | --- |
-| DATA-013 | Gateway status is always synthetic even with an injected provider, and nonempty output is marked complete without a coverage result | Carry origin and coverage from the provider result and validate snapshot and candle metadata consistency | P1 | Open | DATA-003, DATA-008 | Injected fixtures exercise real, synthetic, partial and unavailable responses and reject contradictory metadata |
-| BE-012 | PR-001 Compose configuration parses, but the stack has no automated startup smoke test | Add a Docker-enabled CI smoke job that checks PostgreSQL and Redis readiness and exercises gateway health and snapshot routes | P1 | Open | None | CI builds and starts the stack, passes the readiness and HTTP checks, and tears down the stack |
+| DATA-013 | Gateway status is synthetic-only; real-provider metadata and coverage require explicit validation | Carry origin and coverage from the provider result and validate snapshot and candle metadata consistency | P1 | In progress | DATA-003, DATA-008 | Injected fixtures exercise real, synthetic, partial and unavailable responses and reject contradictory metadata |
+| BE-012 | Compose startup and HTTP contract require automated execution evidence | Docker-enabled CI smoke job checks PostgreSQL and Redis readiness and validates gateway response bodies | P1 | In progress | None | CI builds and starts the stack, passes the readiness and HTTP checks, and tears down the stack |
+
+### Gateway and financial verification hardening — 1 January 2027
+
+DATA-009/DATA-011/DATA-013: 14 provider-contract failures reproduced before the
+fix. The gateway now rejects incompatible identity, origin/source, adjustment,
+inconsistent currency/timezone, invalid candle copies, duplicate/unscheduled and
+reversed timestamps, and malformed schedules. Ordered missing coverage remains
+partial and uncached. All 55 gateway tests pass. Real provider support and official
+calendar/currency/timezone verification remain open; do not close the full issues.
+
+SIM-001/SIM-005/SIM-006/SIM-007/SIM-009 and AI-006: added independent rational
+arithmetic properties, generated ledger state-machine and replay tests, future
+data isolation, stop trigger checks, recording determinism, invalid AI allocation
+and malformed payload fuzzing and inference recovery. Six isolated deliberate
+defects were detected by targeted mutation tests. These strengthen existing
+evidence without validating RL integration, order reservation or hard inference
+deadlines. Full strict local regression: 343 passed, 0 failed. The extended
+profile passed 342 before the final golden snapshot vector was added; the fixed
+vector passes in the regular suite and is shared by both CI operating systems.
+
+BE-012/SEC-003/BE-009: CI now defines an actual HTTP contract check, OS matrix,
+branch coverage reporting, static correctness checks, dependency audit, workflow
+lint, redacted secret scan, and scheduled generated/mutation verification. Local
+Uvicorn HTTP contract and Compose definition passed; Docker runtime and remote
+CI are still unverified. See [backend verification evidence](Backend_Verification.md).
 
 At PR-001 review time, SIM-001 still needed closed-candle visibility. The accounting review below records its subsequent validation. SIM-010 must reject a well-formed digest that fails recomputation. DATA-011 must validate timezone identifiers. DATA-003 must define provenance and timestamp semantics for empty and non-market responses.
 
