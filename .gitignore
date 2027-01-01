@@ -3,3 +3,10 @@
 __pycache__/
 *.py[cod]
 .env*
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+.ruff_cache/
+.mypy_cache/
+test-results/
