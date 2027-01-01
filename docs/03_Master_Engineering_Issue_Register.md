@@ -82,11 +82,11 @@ These four unlock the most work. Settle them first.
 | --- | --- | --- | --- | --- | --- | --- |
 | SIM-001 | Look-ahead bias | [Replay timing contract](SIM-001_Timing_Contract.md) for closed-candle visibility, next-open fills and dataset boundaries. | P0 | Validated | None | [Replay acceptance tests](../tests/test_simulation_timing.py) pass against the engine |
 | SIM-002 | Strategy math undefined | [Draft strategy mathematics](design/03_Trading_Strategy_Mathematics.md): buy-and-hold and SMA crossover, warm-up, entry/exit, sizing and hand-calculated examples. | P0 | Implemented unvalidated | None | `test_sma_hand_reference_indicators_and_signals`, `test_buy_and_hold_hand_reference_through_engine`, `test_sma_hand_reference_through_engine_and_gap_rejection`, `test_flat_equality_and_warm_up` pass. Hand reference values are independent of strategy code; specification review remains pending. |
-| SIM-003 | Strategy representation | Visual builder and predefined strategies emit a versioned, validated JSON rule spec. RL models and future code strategies implement the strategy interface directly. | P0 | Open | SIM-004 | Invalid specs rejected before execution |
-| SIM-004 | No common interface | Name-registered initialize/observe/decide/reset/dispose protocol, immutable standard decisions and generic replay adapter. Risk, execution and ledger never depend on the decision source. | P0 | In progress | None | `test_buy_and_hold_hand_reference_through_engine`, `test_sma_hand_reference_through_engine_and_gap_rejection`, `test_registered_interface_cannot_see_next_candle_and_is_disposed`, `test_identical_inputs_produce_identical_decisions`, `test_invalid_strategy_config_rejected`, `test_reset_dispose_and_reinitialize` pass. Rule and RL implementations remain outstanding. |
+| SIM-003 | Strategy representation | Visual builder and predefined strategies emit a versioned, validated JSON rule spec. RL models and future code strategies implement the strategy interface directly. | P0 | In progress | SIM-004 | [JSON rule backend](SIM-003_Strategy_Rules.md) rejects invalid specs before execution; predefined templates and interpreter verified in `tests/test_strategy_rules.py`. Visual builder UI remains outstanding. |
+| SIM-004 | No common interface | Name-registered or directly constructed initialize/observe/decide/reset/dispose protocol implementations, immutable standard decisions and generic replay adapter. Risk, execution and ledger never depend on the decision source. | P0 | In progress | None | Built-in lifecycle, isolation and deterministic-decision tests pass. JSON rule strategies now use the same `run_strategy_instance` adapter; parity and lifecycle tests pass in `tests/test_strategy_rules.py`. RL integration remains outstanding. |
 | SIM-005 | Money math and precision | [Portfolio accounting contract](SIM-005_Portfolio_Accounting.md) | P0 | Validated | None | Tests: equity invariant, cash conservation, position reconciliation from trade log, fee totals |
-| SIM-006 | Fill realism | One documented model: fixed fee, slippage in basis points, full fills, gap-aware stops. Pluggable later. | P0 | In progress | SIM-001 | Same model used in engine and RL training |
-| SIM-007 | Reproducibility | Immutable snapshot with checksum, pinned engine version, seeded RNG, recorded-decision replay. Execution reproducibility is mandatory: identical datasets and identical recorded decisions give identical canonical financial results. Export timestamps, timings and hardware info are excluded from the comparison. | P0 | In progress | SIM-004 | Same inputs twice give identical canonical results (volatile metadata excluded) |
+| SIM-006 | Fill realism | [Execution cost model](SIM-006_Execution_Costs.md): fixed fee, adverse basis-point slippage, full fills and [gap-aware stop-market orders](SIM-006_Stop_Orders.md). | P0 | In progress | SIM-001 | Slippage, sizing, stop triggers/event ordering and recording compatibility pass `tests/test_execution_costs.py` and `tests/test_stop_orders.py`. Evidence of the same model in RL training remains outstanding. |
+| SIM-007 | Reproducibility | Immutable snapshot with checksum, pinned engine version, seeded RNG, recorded-decision replay. Execution reproducibility is mandatory: identical datasets and identical recorded decisions give identical canonical financial results. Export timestamps, timings and hardware info are excluded from the comparison. | P0 | Validated | SIM-004 | Python recorded-order playback passes the canonical result criterion; see [contract and limits](SIM-007_Recorded_Replay.md) and `tests/test_replay_recording.py`. Browser and cross-runtime compatibility remain future validation. |
 | SIM-008 | Unfair agent comparison | Two modes: controlled (identical info, costs, triggers) and native (natural frequency). Kept separate. | P1 | Open | SIM-004 | Benchmark reports state which mode was used |
 | SIM-009 | Orders and risk edge cases | Deterministic risk engine: cash, holdings, limits, duplicate orders. No leverage or shorting in MVP. | P0 | In progress | SIM-005 | Rejection reasons recorded and tested |
 | SIM-010 | Snapshot format undefined | Define format, compression, schema version, checksum, size cap. | P0 | In progress | DATA-006 | Format spec plus round-trip test |
@@ -112,7 +112,7 @@ These four unlock the most work. Settle them first.
 | AI-003 | RL overfitting and data leakage | Chronological train, validation and test splits. Always compare with buy-and-hold and the deterministic strategies on unseen periods. | P0 | Open | SIM-002 | Report on unseen data includes all baselines |
 | AI-004 | Reward design | Candidate: return after costs, then test extra terms (drawdown, volatility). Costs already penalize turnover, so any extra penalty needs evidence. | P0 | Open | AI-003 | Chosen reward justified by experiments |
 | AI-005 | Cross-device float differences | Decision replay, deterministic tie-break (prefer HOLD on near-ties), tolerance study across CPU, WASM, GPU. | P1 | Open | SIM-007 | Replay reproduces trades exactly |
-| AI-006 | Invalid model output | Schema validation, deterministic risk checks, documented HOLD fallback on failure or timeout. | P0 | Open | SIM-009 | Malformed output never changes the portfolio |
+| AI-006 | Invalid model output | [Validated model-decision adapter](AI-006_Model_Decisions.md), existing ledger checks and HOLD fallback on malformed output or inference exception. | P0 | In progress | SIM-009 | 31 adapter cases cover malformed-output rejection, valid shared execution and cleanup. Hard inference deadlines and trained-model integration remain open; HOLD does not cancel previously pending orders. |
 | AI-007 | Model updates breaking old sessions | Version weights, features, preprocessing and runtime independently. Store them in session exports. | P1 | Open | SIM-007 | Old session replays after a model update |
 | AI-008 | LLM cost and leakage | Batched multi-stock decision per simulated day, post-training-cutoff evaluation only when the cutoff is verified (else label leakage risk), tools disabled. | P2 | Open | AI-001 | Inference budget estimated before the run starts |
 | AI-009 | Sentiment reproducibility and timing | Score once at ingestion. Store score, raw output, model and prompt version, published\_at and available\_at. Simulations read stored scores only. Gemini or FinBERT behind one interface. | P2 | Open | DATA-002 | No API call during simulation |
@@ -270,3 +270,59 @@ The runner now disposes partially initialized strategies; regression cases cover
 initialization, observation and decision failures. SIM-002 remains Implemented
 unvalidated pending specification review. SIM-004 remains In progress pending
 rule and RL integration in their respective workstreams.
+
+### SIM-007 recorded replay verification · 31 December 2026
+
+Added the versioned recording and playback API in `packages/replay_recording.py`.
+The 21 recording cases verify JSON round trips, independent hand-calculated
+financial results, exact dataset identity, pinned versions, decision timing and
+count, changed results, rejection outcomes and early range errors. Full local
+regression: **168 passed**; `git diff --check` passed. This validates the current
+Python engine criterion. It does not establish browser or cross-runtime parity,
+export authenticity, or a persisted session UI.
+
+### SIM-003 rule backend verification · 31 December 2026
+
+Added bounded, immutable version 1.0 JSON specs, price/SMA/scaled-constant
+conditions, exact comparisons/crosses, AND entry/exit rules, and predefined
+buy-and-hold/SMA templates. Rules use the common lifecycle and generic strategy
+adapter without changing replay or accounting semantics. Invalid inputs are
+rejected before execution, including forged model copies that might otherwise
+coerce booleans to integers during JSON serialization.
+
+Full local regression: **224 passed**, including **56 rule cases**;
+`git diff --check` passed. The checked-in JSON example matches the generated
+template. SIM-003 remains In progress for the visual builder UI; SIM-004 remains
+In progress for RL integration. See the [rule contract](SIM-003_Strategy_Rules.md)
+for supported syntax and scope limits.
+
+### SIM-006 execution cost verification · 31 December 2026
+
+Added strict 0–10,000 basis-point account slippage (default zero), adverse
+quote rounding, unchanged aggregate half-even gross settlement, and cost-aware
+entry sizing shared by named and JSON strategies. New recording schema/engine
+versions are `1.1` / `replay-1.1`; old `1.0` zero-slippage recordings still play.
+Validation now preserves Python boolean/integer distinctions when revalidating
+recording objects copied without validation.
+
+Full local regression: **248 passed**, including **24 execution-cost cases**;
+`git diff --check` passed. Independent reference values check cash, holdings,
+equity, fees and fills; boundary tests cover atomic rejection and overflow.
+SIM-006 remains In progress for gap-aware stops and shared RL training validation.
+
+### SIM-006 stop-market verification · 31 December 2026
+
+Added validated stop prices/scales, next-candle activation, persistent pending
+orders, gap/open and intrabar-touch fills, and final expiry. Opening events
+precede close-represented intrabar touches; ties use submission order. Existing
+slippage, fee, rejection and atomic range rules apply to every triggered order.
+No cancellation, OCO, trailing stop, reservation or automatic built-in/JSON
+protective-stop controls are implied by this backend.
+
+New recordings pin `1.2` / `replay-1.2`. Legacy market recordings retain their
+canonical financial bytes and version-specific restrictions. Full local
+regression: **282 passed**, including **34 stop-order cases**;
+`git diff --check` passed. Independent legacy expected-result vectors cover both
+versions 1.0 and 1.1. SIM-006 remains In progress solely for its outstanding
+shared-RL-model criterion; broader strategy controls and pending-order limits
+are separate scope. See the [stop contract](SIM-006_Stop_Orders.md).

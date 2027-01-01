@@ -22,6 +22,7 @@ class AccountConfig:
     currency_exponent: int
     starting_cash: int
     fee: int = 0
+    slippage_bps: int = 0
 
     def __post_init__(self):
         if not isinstance(self.instrument_id, str) or not self.instrument_id.strip():
@@ -32,6 +33,8 @@ class AccountConfig:
             raise ValueError("Unsupported currency exponent")
         if not _bounded(self.starting_cash) or not _bounded(self.fee):
             raise ValueError("Starting cash and fee must be portable nonnegative integers")
+        if not _bounded(self.slippage_bps, 10_000):
+            raise ValueError("slippage_bps must be an integer from 0 to 10000")
 
     def validate_candle(self, candle: Candle) -> None:
         if (candle.instrument_id, candle.currency) != (self.instrument_id, self.currency):
@@ -47,12 +50,20 @@ class Order:
     order_id: str
     side: Literal["buy", "sell"]
     quantity: int | float | bool | str | None
+    stop_price: int | None = None
+    stop_price_scale: int = 0
 
     def __post_init__(self):
         if type(self.order_id) is not str or not self.order_id.strip():
             raise ValueError("Expected a nonblank order ID")
         if type(self.side) is not str or self.side not in ("buy", "sell"):
             raise ValueError("Unsupported order side")
+        if not _bounded(self.stop_price_scale, 9):
+            raise ValueError("stop_price_scale must be an integer from 0 to 9")
+        if self.stop_price is not None and not _bounded(self.stop_price):
+            raise ValueError("stop_price must be a portable nonnegative integer")
+        if self.stop_price is None and self.stop_price_scale != 0:
+            raise ValueError("stop_price_scale requires a stop_price")
         # Reject unsupported quantities without retaining caller-owned objects in outcomes.
         if type(self.quantity) not in (int, float, bool, str, type(None)):
             object.__setattr__(self, "quantity", None)
@@ -101,15 +112,29 @@ def minor_value(quantity: int, price: int, scale: int, exponent: int) -> int:
     return whole + int(twice > denominator or (twice == denominator and whole % 2 == 1))
 
 
+def execution_price(price: int, side: Literal["buy", "sell"], slippage_bps: int) -> int:
+    """Validated price/config inputs; adverse rounding at the candle's quote scale.
+
+    The exact intermediate may exceed MAX_AMOUNT; the settlement caller records
+    that as a range failure before committing a trade.
+    """
+    if side == "buy":
+        return (price * (10_000 + slippage_bps) + 9_999) // 10_000
+    return price * (10_000 - slippage_bps) // 10_000
+
+
 def settle(order: Order, opening: datetime, candle: Candle, balances: Balances,
-           config: AccountConfig) -> tuple[Balances, Outcome, Fill | None]:
+           config: AccountConfig, *, reference_quote: tuple[int, int] | None = None,
+           ) -> tuple[Balances, Outcome, Fill | None]:
     quantity = order.quantity
     if order.side == "sell" and quantity > balances.holdings:
         return balances, Outcome(order, opening, "insufficient_holdings"), None
-    gross = minor_value(quantity, candle.open, candle.price_scale, config.currency_exponent)
-    if gross > MAX_AMOUNT:
+    reference_price, scale = reference_quote if reference_quote is not None else (candle.open, candle.price_scale)
+    price = execution_price(reference_price, order.side, config.slippage_bps)
+    gross = minor_value(quantity, price, scale, config.currency_exponent)
+    if price > MAX_AMOUNT or gross > MAX_AMOUNT:
         return balances, Outcome(order, opening, "range_error"), None
-    if candle.open > 0 and gross == 0:
+    if reference_price > 0 and gross == 0:
         return balances, Outcome(order, opening, "below_minor_unit"), None
     direction = 1 if order.side == "buy" else -1
     holdings = balances.holdings + direction * quantity
@@ -119,5 +144,5 @@ def settle(order: Order, opening: datetime, candle: Candle, balances: Balances,
         return balances, Outcome(order, opening, "insufficient_cash"), None
     if max(cash, holdings, fees) > MAX_AMOUNT:
         return balances, Outcome(order, opening, "range_error"), None
-    fill = Fill(order, opening, candle.open, candle.price_scale, gross, config.fee)
+    fill = Fill(order, opening, price, scale, gross, config.fee)
     return Balances(cash, holdings, fees), Outcome(order, opening, "filled"), fill

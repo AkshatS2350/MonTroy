@@ -12,6 +12,12 @@ A market order submitted by that callback becomes eligible at the opening event 
 
 ## Coverage and termination
 
+The [SIM-006 stop-market extension](SIM-006_Stop_Orders.md) adds persistent stop
+orders, eligible from the next candle. Opening gaps use the opening reference;
+intrabar touches use the stop reference and are represented at the close before
+the callback. Opening events precede touch events; ties use submission order.
+Market-order timing and closed-prefix visibility remain as specified above.
+
 | Snapshot condition | Replay outcome |
 | --- | --- |
 | Available, complete, with candles | Process all completed candles, including the final close decision. At end of input, expire every pending order unfilled. Return `completed`. |

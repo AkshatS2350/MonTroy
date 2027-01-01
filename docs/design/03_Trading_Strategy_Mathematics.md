@@ -49,12 +49,17 @@ remain unchanged. A gap can consume the reserve. The buffer reduces rejection
 risk but does not guarantee fills: sufficiently large gaps still produce the
 ledger's recorded `insufficient_cash` outcome. Whole-unit rounding and unused
 cash mean a gap just above b need not cause rejection.
-Using the last visible close P and its scale, select the largest whole quantity
+Apply the account's configured buy-side slippage to the last visible close,
+using the [execution cost convention](../SIM-006_Execution_Costs.md). Using that
+adjusted price P and its original scale, select the largest whole quantity
 q within the ledger portable bound for which `minor_value(q, P, scale, exponent)
 + F <= B`. Reuse the existing ledger function, including its half-even rounding.
 If a=0, P=0, no quantity is affordable, or its gross rounds to zero, submit no order.
 No fractional units, leverage, shorting, pyramiding or rebalancing. BUY while
 holding produces no additional order; SELL while flat produces no order.
+
+An adjusted close beyond the portable price bound submits no entry. Reference
+examples below use zero slippage unless stated otherwise.
 
 The quantity is fixed at decision time. The existing ledger settles at the next
 eligible open and can reject it for insufficient cash after a price gap. It

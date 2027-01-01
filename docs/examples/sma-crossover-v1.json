@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "kind": "rules",
+  "instrument_id": "DEMO",
+  "allocation_percent": 100,
+  "cash_buffer_percent": 2,
+  "entry": [
+    {
+      "left": {"kind": "sma", "period": 10},
+      "operator": "crosses_above",
+      "right": {"kind": "sma", "period": 30}
+    }
+  ],
+  "exit": [
+    {
+      "left": {"kind": "sma", "period": 10},
+      "operator": "crosses_below",
+      "right": {"kind": "sma", "period": 30}
+    }
+  ]
+}
