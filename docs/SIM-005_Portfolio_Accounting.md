@@ -4,6 +4,13 @@
 
 ## Units and rounding
 
+The [SIM-006 execution cost extension](SIM-006_Execution_Costs.md) adjusts eligible
+opening quotes before gross settlement when configured slippage is nonzero.
+The original reference fixtures and rounding examples below use zero slippage.
+The [stop-market extension](SIM-006_Stop_Orders.md) adds validated trigger fields
+to `Order`, persistent eligibility and stop-price references for intrabar touches.
+The next-open eligibility statements below describe market orders.
+
 | Value | Proposed representation |
 | --- | --- |
 | Cash, fees, settled trade value and equity | Integer minor units of the configured account currency. Pin its decimal exponent `d` in the run configuration. For a USD fixture, `d = 2` and 1234 means USD 12.34. |

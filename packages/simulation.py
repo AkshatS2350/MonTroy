@@ -43,6 +43,21 @@ def _validate_candles(snapshot: Snapshot, duration: timedelta, account: AccountC
         previous_close = opening + duration
 
 
+def _stop_phase(order: Order, candle: Candle) -> Literal["open", "close"] | None:
+    """Exact scale comparison; OHLC touch timing is represented at the close."""
+    if order.stop_price is None:
+        return "open"
+    threshold = order.stop_price * 10**candle.price_scale
+    multiplier = 10**order.stop_price_scale
+    if order.side == "buy":
+        if candle.open * multiplier >= threshold:
+            return "open"
+        return "close" if candle.high * multiplier >= threshold else None
+    if candle.open * multiplier <= threshold:
+        return "open"
+    return "close" if candle.low * multiplier <= threshold else None
+
+
 def replay(
     snapshot: Snapshot,
     decide: Callable[[datetime, tuple[Candle, ...], AccountView], Order | None],
@@ -63,18 +78,32 @@ def replay(
     fills: list[Fill] = []
     outcomes: list[Outcome] = []
     seen_ids: set[str] = set()
-    pending = None
+    pending: list[Order] = []
     for count, candle in enumerate(snapshot.candles, start=1):
         opening = candle.market_timestamp.astimezone(UTC)
         closing = opening + duration
-        if pending is not None:
-            balances, outcome, fill = settle(pending, opening, candle, balances, account)
+        waiting = []
+        open_events = []
+        close_events = []
+        for order in pending:
+            phase = _stop_phase(order, candle)
+            if phase == "open":
+                open_events.append((order, opening, None))
+            elif phase == "close":
+                close_events.append((order, closing, (order.stop_price, order.stop_price_scale)))
+            else:
+                waiting.append(order)
+        # Opening events precede all intrabar touches. Ties use submission order.
+        for order, event_time, quote in open_events + close_events:
+            balances, outcome, fill = settle(order, event_time, candle, balances, account,
+                                            reference_quote=quote)
             outcomes.append(outcome)
             if outcome.status == "range_error":
                 state = AccountView(balances, None, tuple(outcomes))
-                return ReplayResult("range_error", state, tuple(fills), "settlement", opening)
+                return ReplayResult("range_error", state, tuple(fills), "settlement", event_time)
             if fill is not None:
                 fills.append(fill)
+        pending = waiting
 
         equity = balances.cash + minor_value(
             balances.holdings, candle.close, candle.price_scale, account.currency_exponent
@@ -83,16 +112,17 @@ def replay(
             state = AccountView(balances, None, tuple(outcomes))
             return ReplayResult("range_error", state, tuple(fills), "marking", closing)
         state = AccountView(balances, equity, tuple(outcomes))
-        pending = decide(closing, snapshot.candles[:count], state)
-        if pending is None:
+        submitted = decide(closing, snapshot.candles[:count], state)
+        if submitted is None:
             continue
-        if not isinstance(pending, Order) or pending.order_id in seen_ids:
+        if not isinstance(submitted, Order) or submitted.order_id in seen_ids:
             raise ValueError("Expected an Order with a unique ID")
-        seen_ids.add(pending.order_id)
-        if not pending.valid_quantity:
-            outcomes.append(Outcome(pending, closing, "invalid_quantity"))
-            pending = None
+        seen_ids.add(submitted.order_id)
+        if not submitted.valid_quantity:
+            outcomes.append(Outcome(submitted, closing, "invalid_quantity"))
+        else:
+            pending.append(submitted)
 
-    if pending is not None:
-        outcomes.append(Outcome(pending, closing, "expired"))
+    for order in pending:
+        outcomes.append(Outcome(order, closing, "expired"))
     return ReplayResult("completed", AccountView(balances, equity, tuple(outcomes)), tuple(fills))

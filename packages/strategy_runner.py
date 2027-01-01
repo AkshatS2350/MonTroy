@@ -2,9 +2,9 @@
 
 from dataclasses import dataclass
 
-from packages.accounting import MAX_AMOUNT, AccountConfig, Order, minor_value
+from packages.accounting import MAX_AMOUNT, AccountConfig, Order, execution_price, minor_value
 from packages.simulation import ReplayResult, replay
-from packages.strategy_interface import Decision, Observation, StrategyConfig, create_strategy
+from packages.strategy_interface import Decision, Observation, Strategy, StrategyConfig, create_strategy
 
 
 @dataclass(frozen=True)
@@ -14,9 +14,13 @@ class StrategyRun:
 
 
 def run_strategy(snapshot, name: str, config: StrategyConfig, *, account: AccountConfig) -> StrategyRun:
+    return run_strategy_instance(snapshot, create_strategy(name), config, account=account)
+
+
+def run_strategy_instance(snapshot, strategy: Strategy, config: StrategyConfig, *, account: AccountConfig) -> StrategyRun:
+    """Run an initialized-by-runner protocol implementation, including JSON rules."""
     if config.instrument_id != account.instrument_id or config.instrument_id != snapshot.request.instrument_id:
         raise ValueError("Strategy, snapshot and account instruments must match")
-    strategy = create_strategy(name)
     decisions = []
     try:
         strategy.initialize(config)
@@ -38,17 +42,18 @@ def run_strategy(snapshot, name: str, config: StrategyConfig, *, account: Accoun
                 candle = history[-1]
                 budget = min(state.balances.cash, state.equity * decision.allocation_percent // 100)
                 budget = budget * (100 - config.cash_buffer_percent) // 100
+                price = execution_price(candle.close, "buy", account.slippage_bps)
                 # Reuse ledger rounding; binary search the whole-unit affordable quantity.
-                if candle.close > 0 and budget >= account.fee:
+                if 0 < price <= MAX_AMOUNT and budget >= account.fee:
                     low, high = 0, MAX_AMOUNT
                     while low < high:
                         mid = (low + high + 1) // 2
-                        if minor_value(mid, candle.close, candle.price_scale, account.currency_exponent) + account.fee <= budget:
+                        if minor_value(mid, price, candle.price_scale, account.currency_exponent) + account.fee <= budget:
                             low = mid
                         else:
                             high = mid - 1
                     quantity = low
-                    if minor_value(quantity, candle.close, candle.price_scale, account.currency_exponent) == 0:
+                    if minor_value(quantity, price, candle.price_scale, account.currency_exponent) == 0:
                         quantity = 0
             if not quantity:
                 return None
