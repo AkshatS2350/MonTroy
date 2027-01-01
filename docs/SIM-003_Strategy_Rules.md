@@ -1,7 +1,14 @@
 # SIM-003 — JSON strategy rules
 
-Status: backend implemented; local validation recorded in the engineering register.
-The visual builder and RL integration remain separate work.
+Status: rule backend and browser editor implemented. The editor exports the same
+version 1.0 contract used by the interpreter.
+
+With the gateway running, open `/rule-builder` in your browser. Choose a custom
+rule, SMA crossover, or buy-and-hold template. Set the instrument, allocation and
+cash buffer. Add or remove entry and exit conditions, then validate and download
+the JSON. Importing a strategy runs the same server validation before applying it
+to the form. Editing invalidates the previous download until you validate again.
+Run exported rules with `run_rule_strategy` as shown below.
 
 ## Version 1.0 contract
 
@@ -69,13 +76,21 @@ they are not intended to equal built-in strategy reason strings.
 
 ## Verification and remaining scope
 
+Editor route tests cover served assets, template round trips through the execution
+parser, and invalid or oversized uploads. The browser run verified the SMA JSON
+download and reimport, edit invalidation, keyboard focus after row removal,
+missing-condition feedback, and buy-and-hold at the 64-character instrument
+limit. At 390 px, both rule and buy-and-hold layouts fit without horizontal page
+scrolling. The preview reserves its height so validation keeps file actions in
+place. Pointer press feedback honors reduced motion, and keyboard feedback is
+immediate.
+
 Tests compare predefined JSON and named strategy results across buffers and
 gap/rejection scenarios; check exact mixed-scale prices, warm-up, equality and
 crossing boundaries; verify AND/exit behavior and rejection retry; and reject
 malformed specs before execution. Lifecycle, zero allocation and empty-data
 cases are included.
 
-This delivers the validated rule representation and interpreter. A visual
-builder UI, OR/nested conditions, extra indicators, persistence UI and RL remain
-outside this increment. No engine/settlement semantics changed, so the existing
-recorded-replay engine version remains unchanged.
+The editor supports the version 1.0 operators and AND conditions. Replay execution
+uses the Python API. OR and nested conditions, extra indicators, session storage
+and RL remain separate work.

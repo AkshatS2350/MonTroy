@@ -108,6 +108,13 @@ class CandleRequest(Contract):
     end: date
     seed: int = Field(default=0, ge=0, le=2**32 - 1)
 
+    @field_validator("instrument_id")
+    @classmethod
+    def validate_instrument_id(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("instrument_id must be nonblank")
+        return value
+
 
 class SnapshotContent(ResponseStatus, ResponseProvenance):
     schema_version: Literal["1.1"] = SNAPSHOT_SCHEMA_VERSION

@@ -1,7 +1,7 @@
 # AI-006 — Safe model-decision adapter
 
-Status: malformed-output and inference-error handling implemented. Hard timeout
-enforcement and integration with a trained RL model remain open.
+The adapter validates model output and supports an opt-in process deadline.
+Integration with a trained RL model remains open.
 
 `packages.model_strategy.ModelStrategy(infer)` implements the existing strategy
 lifecycle and runs through `run_strategy_instance`. The caller owns the synchronous
@@ -29,11 +29,32 @@ whole-unit sizing and ledger checks; the model cannot submit raw quantities or
 override execution prices. Reset/disposal clear observations and run state;
 they do not release caller-owned model resources.
 
-HOLD submits no new order. Existing pending orders in the underlying replay can
-still settle; fallback does not cancel orders or guarantee unchanged marked
-equity. This adapter does not enforce a wall-clock deadline, isolate untrusted
-model code or stop a hung provider. A runtime boundary must provide hard timeout
-enforcement before the full AI-006 criterion is considered validated.
+HOLD submits no new order. Previously submitted orders can still settle, and
+marked equity continues to reflect market prices.
+
+## Inference deadlines
+
+Use `ModelStrategy(infer, timeout_seconds=3)` to start an isolated process for
+each close. The budget accepts positive finite seconds up to 86,400. The timer
+starts before process launch, and the worker must finish within the remaining
+budget. On expiry, the parent terminates and reaps the worker and returns HOLD
+with reason `model_inference_timeout`. Later closes start fresh workers. Process
+cleanup can add up to two one-second join intervals after the budget. If the OS
+does not stop the worker after termination and kill attempts, replay raises a
+runtime error. Synchronous process launch and input serialization add overhead
+that Python cannot interrupt in the calling thread. Select the budget with
+worker startup and model initialization costs in mind.
+
+Only bounded, schema-validated JSON returns from the worker. The parent checks
+it again against the current observation and allocation. Worker crashes, startup
+errors and malformed output use `invalid_model_output`. The entry point must be
+importable under Python multiprocessing `spawn`; use a module-level function or
+picklable callable and protect script startup with `if __name__ == "__main__":`.
+Each call starts with fresh state. The worker runs caller-trusted code with the
+current user's permissions. Providers should avoid external side effects and
+child processes because terminating the worker cannot undo those operations.
+
+Omit `timeout_seconds` to keep the in-process path for existing providers.
 
 ```python
 from packages.model_strategy import ModelStrategy
@@ -51,9 +72,7 @@ def infer(state):
 result = run_strategy_instance(snapshot, ModelStrategy(infer), config, account=account)
 ```
 
-Validation: 31 focused cases cover accepted output formats, independent buy/sell
-balances and fees, malformed output, allocation bounds, stale/naive timestamps,
-exception redaction and recovery, closed-prefix visibility, lifecycle cleanup,
-and forged model copies. Full local regression: **313 tests passed**;
-`git diff --check` passed. Engine settlement semantics and recording versions are
-unchanged by this adapter.
+Tests cover accepted output formats, ledger effects, malformed decisions,
+allocation and timestamp bounds, redacted provider errors, and lifecycle cleanup.
+The deadline test starts a provider that stalls for 30 seconds, verifies timeout
+HOLD and worker cleanup, then checks that a valid decision at a later close fills.

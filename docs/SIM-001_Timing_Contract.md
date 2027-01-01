@@ -27,7 +27,7 @@ Market-order timing and closed-prefix visibility remain as specified above.
 
 Before any opening event or strategy callback on a complete, available snapshot, replay validates every candle in supplied order. Instrument ID, exchange and interval must match the request. Each opening date in the candle's exchange timezone must fall within the inclusive request dates. Opening instants must strictly increase and intervals must not overlap. A violation anywhere raises `ValueError` before any execution or callback. Replay preserves the supplied order and never repairs malformed history by sorting or deduplicating it. Candle fields and the tuple containing them are read-only through the strategy interface, including after a callback returns.
 
-The gateway marks missing scheduled bars as partial. Scheduled closures are legitimate gaps. An unfinished candle cannot count toward complete coverage. The producer must mark that snapshot partial. Replay never interpolates a missing open, extends the calendar beyond the snapshot, or invents a liquidation at the final close.
+The gateway marks missing scheduled bars as partial. Scheduled closures are legitimate gaps. An unfinished candle cannot count toward complete coverage. The producer excludes candles retrieved before their interval ends and marks the snapshot partial and uncacheable. The interval end is calculated as a UTC instant. Replay never interpolates a missing open, extends the calendar beyond the snapshot, or invents a liquidation at the final close.
 
 ## Acceptance interface
 

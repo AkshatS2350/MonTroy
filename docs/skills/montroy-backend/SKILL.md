@@ -31,7 +31,50 @@ Read the named skill instructions when available; use only applicable skills, no
 
 Do not use competitive-market benchmarking skills in place of software performance measurement. Benchmark with fixed features, fixtures, versions, hardware, warm-up and a documented baseline.
 
+### Emil Kowalski design skills
+
+For frontend work, load the installed skill that matches the interaction. Use
+`emil-design-eng` for control feedback and motion decisions, `break-ui` for
+schema-backed extreme and empty states, and `fix-layout-shift` for async content
+that moves controls. Use `prototype` for alternative interaction designs,
+`pick-ui-library` for a new primitive, `choreograph` for coordinated transitions,
+`gestures` for touch-driven controls, and `improve-animations` for an existing
+motion pass. Apply platform-specific skills when the target platform calls for
+them. Verify real browser flows, including keyboard focus, narrow layouts and
+reduced motion where relevant. Keep test-only fixtures out of production UI.
+
 ## Required engineering workflow
+
+### Selecting the next increment
+
+When asked to build the next thing, read the current register and working tree;
+do not treat historical chat test counts or statuses as current evidence. Prefer
+unfinished P0 dependencies that close an existing acceptance gap before opening
+another feature. State the selected scope and why it is next. Implement and verify
+that scope; distinguish a completed increment from full issue closure. A status
+or planning request alone does not authorize starting every suggested workstream.
+
+### Parallel work
+
+Use parallel implementation when the user authorizes it and the tasks have
+independent contracts and file ownership. Otherwise describe the proposed split.
+Assign one owner per shared module, schema, migration and register. Give each
+worker the issue, acceptance criteria, allowed files, dependency assumptions and
+required handoff evidence. Workers should report interface needs rather than
+editing another worker's files. Use separate worktrees when available and useful;
+in a shared checkout, enforce disjoint write sets.
+
+Keep accounting, replay semantics and version changes under one integration
+owner. Timeout/runtime work can proceed separately from risk-policy work if their
+interfaces are agreed. UI design can use the existing JSON schema without editing
+execution code. RL feature/action/reward specification may proceed alongside
+these tracks; training remains gated by data licensing and feature/execution
+contracts. Do not duplicate settlement logic in a training implementation.
+
+Integrate dependency changes sequentially, rerun the affected suites and the full
+regression after integration, and check recording compatibility when financial
+semantics change. Parallel worker passes alone are not integration evidence.
+Summarize outcome, verification, remaining gaps and commit/push state briefly.
 
 1. Define a single issue or coherent scope; write acceptance criteria, constraints, input/output contracts, error semantics and dependencies. Confirm decisions that modify economic behavior.
 2. Design first when tradeoffs matter. Prefer minimal, maintainable changes that preserve existing public contracts. Document design choices in the matching issue contract.

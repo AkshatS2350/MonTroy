@@ -186,10 +186,14 @@ def test_invalid_quantity_is_rejected_at_submission_not_at_trigger():
     assert result.expired_orders == 0
 
 
-def test_duplicate_ids_remain_an_interface_error_with_waiting_stops():
-    data = dataset([(1000, 1000, 1000, 1000)]*3)
-    with pytest.raises(ValueError, match="unique ID"):
-        replay(data, lambda *_: Order("duplicate", "buy", 1, 2000, 2), account=ACCOUNT)
+def test_duplicate_id_does_not_replace_waiting_stop():
+    data = dataset([(1000, 1000, 1000, 1000)]*2 + [(2000, 2000, 2000, 2000)])
+    orders = {1: Order("entry", "buy", 1, 2000, 2), 2: Order("entry", "buy", 5)}
+    saved = record_replay(data, callback(orders), account=ACCOUNT)
+    result = replay_recording(data, ReplayRecording.model_validate_json(saved.model_dump_json()))
+    assert [o.status for o in result.state.outcomes] == ["duplicate_order_id", "filled"]
+    assert result.fills[0].order == orders[1]
+    assert result.state.balances == Balances(8000, 1)
 
 
 def test_submission_close_cannot_use_its_own_range_to_trigger():
@@ -234,11 +238,16 @@ def test_recorded_untriggered_stop_expires_and_changed_trigger_fails_verificatio
 def test_stop_recording_round_trip_and_legacy_version_guard():
     data = dataset([(1000, 1000, 1000, 1000), (1000, 1200, 950, 1100)])
     saved = record_replay(data, callback({1: Order("entry", "buy", 2, 1100, 2)}), account=ACCOUNT)
-    assert (saved.schema_version, saved.engine_version) == ("1.2", "replay-1.2")
+    assert (saved.schema_version, saved.engine_version) == ("1.3", "replay-1.3")
     restored = ReplayRecording.model_validate_json(saved.model_dump_json())
     assert replay_recording(data, restored).state.balances == Balances(7800, 2)
     result_payload = json.loads(saved.result_json)
     assert result_payload["fills"][0]["order"]["stop_price"] == 1100
+    legacy = json.loads(saved.model_dump_json())
+    legacy.update(schema_version="1.2", engine_version="replay-1.2")
+    for name in ("max_order_quantity", "max_pending_orders", "max_position_units"):
+        del legacy["account"][name]
+    assert replay_recording(data, ReplayRecording.model_validate(legacy)).state.balances == Balances(7800, 2)
     for version in ("1.0", "1.1"):
         with pytest.raises(ValueError, match="require replay-1.2"):
             replay_recording(data, saved.model_copy(update={
@@ -272,3 +281,36 @@ def test_old_market_recording_order_shape_and_bytes_still_play(version, bps):
     payload["result_json"] = json.dumps(expected, sort_keys=True, separators=(",", ":"))
     restored = ReplayRecording.model_validate_json(json.dumps(payload))
     assert replay_recording(data, restored).state.balances == Balances(10000 - expected_price, 1)
+
+
+@pytest.mark.parametrize("value", [True, -1, 1.5, MAX_AMOUNT + 1])
+def test_risk_configuration_rejects_nonportable_limits(value):
+    with pytest.raises(ValueError, match="max_order_quantity"):
+        replace(ACCOUNT, max_order_quantity=value)
+
+
+def test_submission_limit_precedence_and_slot_reuse():
+    data = dataset([(1000, 1000, 1000, 1000)]*4 + [(1100, 1100, 1100, 1100)]*2)
+    config = replace(ACCOUNT, fee=2, max_pending_orders=1, max_order_quantity=2)
+    result = replay(data, callback({
+        1: Order("stop", "buy", 2, 1100, 2), 2: Order("large", "buy", 3),
+        3: Order("full", "buy", 1), 4: Order("large", "buy", 1), 5: Order("exit", "sell", 2),
+    }), account=config)
+    assert [o.status for o in result.state.outcomes] == [
+        "order_quantity_limit", "pending_order_limit", "duplicate_order_id", "filled", "filled",
+    ]
+    assert result.state.balances == Balances(9996, 0, 4)
+
+
+def test_position_limit_checks_holdings_at_execution_and_round_trips():
+    data = dataset([(1000, 1000, 1000, 1000)]*3 + [(1100, 1100, 1100, 1100)])
+    config = replace(ACCOUNT, fee=2, max_position_units=2)
+    saved = record_replay(data, callback({
+        1: Order("stop", "buy", 1, 1100, 2), 2: Order("entry", "buy", 2),
+    }), account=config)
+    restored = ReplayRecording.model_validate_json(saved.model_dump_json())
+    result = replay_recording(data, restored)
+    assert [o.status for o in result.state.outcomes] == ["filled", "position_limit"]
+    assert result.state.balances == Balances(7998, 2, 2)
+    with pytest.raises(ValueError, match="Risk limits require"):
+        replay_recording(data, restored.model_copy(update={"schema_version": "1.2", "engine_version": "replay-1.2"}))

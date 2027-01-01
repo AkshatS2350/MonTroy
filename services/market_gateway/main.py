@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -14,6 +15,7 @@ from packages.market_data import (
     make_snapshot,
 )
 from services.market_gateway.providers import CandleSchedule, MarketDataProvider, SyntheticProvider
+from services.market_gateway.rule_builder import router as rule_builder_router
 
 
 class GatewayResponse(ResponseStatus, ResponseProvenance):
@@ -45,16 +47,20 @@ def synthetic_status(*, available: bool = True, complete: bool = False) -> Respo
 def _strictly_ordered(timestamps: tuple[datetime, ...]) -> bool:
     return (
         all(isinstance(stamp, datetime) and stamp.utcoffset() is not None for stamp in timestamps)
-        and all(left < right for left, right in zip(timestamps, timestamps[1:]))
+        and all(left.astimezone(UTC) < right.astimezone(UTC)
+                for left, right in zip(timestamps, timestamps[1:]))
     )
 
 
-def _validate_provider_schedule(schedule: CandleSchedule) -> None:
+def _validate_provider_schedule(schedule: CandleSchedule, duration: timedelta) -> None:
     if (not isinstance(schedule, CandleSchedule)
             or not isinstance(schedule.revision, str) or not schedule.revision.strip()
             or not isinstance(schedule.timestamps, tuple)
             or not _strictly_ordered(schedule.timestamps)):
         raise HTTPException(502, "Provider returned an invalid candle schedule.")
+    if any(right.astimezone(UTC) - left.astimezone(UTC) < duration
+           for left, right in zip(schedule.timestamps, schedule.timestamps[1:])):
+        raise HTTPException(502, "Provider returned an overlapping candle schedule.")
 
 
 def _validate_provider_candles(
@@ -78,6 +84,9 @@ def _validate_provider_candles(
                 or candle.currency != candles[0].currency
                 or candle.exchange_timezone != candles[0].exchange_timezone):
             raise HTTPException(502, "Provider returned incompatible candle metadata.")
+        local_date = candle.market_timestamp.astimezone(ZoneInfo(candle.exchange_timezone)).date()
+        if not request.start <= local_date <= request.end:
+            raise HTTPException(502, "Provider returned candles outside the requested dates.")
     if not _strictly_ordered(tuple(candle.market_timestamp for candle in candles)):
         raise HTTPException(502, "Provider returned unordered or duplicate candles.")
     return candles
@@ -146,18 +155,25 @@ def create_app(provider: MarketDataProvider) -> FastAPI:
             for item in provider_capabilities.exchanges
         ):
             raise HTTPException(422, "Unsupported exchange or interval.")
-        request = CandleRequest(
-            instrument_id=instrument_id, exchange=exchange, interval=interval,
-            start=start, end=end, seed=seed,
-        )
+        try:
+            request = CandleRequest(
+                instrument_id=instrument_id, exchange=exchange, interval=interval,
+                start=start, end=end, seed=seed,
+            )
+        except ValidationError as exc:
+            raise HTTPException(422, "Invalid candle request.") from exc
+        duration = timedelta(minutes=request.interval.minutes)
         schedule = provider.schedule(request)
-        _validate_provider_schedule(schedule)
+        _validate_provider_schedule(schedule, duration)
         candles = _validate_provider_candles(provider.candles(request), request, provider_capabilities)
-        expected = set(schedule.timestamps)
-        received = {candle.market_timestamp for candle in candles}
+        expected = {stamp.astimezone(UTC) for stamp in schedule.timestamps}
+        received = {candle.market_timestamp.astimezone(UTC) for candle in candles}
         if len(received) != len(candles) or not received <= expected:
             raise HTTPException(502, "Provider returned duplicate or unscheduled candles.")
-        complete = received == expected
+        # Unfinished bars cannot be used as closed OHLC observations or cached.
+        candles = tuple(candle for candle in candles
+                        if candle.retrieved_at.astimezone(UTC) >= candle.market_timestamp.astimezone(UTC) + duration)
+        complete = {candle.market_timestamp.astimezone(UTC) for candle in candles} == expected
         status = synthetic_status(available=bool(candles), complete=complete)
         if not complete:
             response.headers["Cache-Control"] = "no-store"
@@ -171,6 +187,7 @@ def create_app(provider: MarketDataProvider) -> FastAPI:
             calendar_revision=schedule.revision,
         )
 
+    app.include_router(rule_builder_router)
     return app
 
 

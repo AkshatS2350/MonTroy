@@ -48,7 +48,7 @@ an account/run setting, not a rule predicate or strategy-specific cost.
 
 ## Recordings and compatibility
 
-New recordings pin schema `1.2`, engine `replay-1.2`, and the cost configuration.
+Recordings pin the cost configuration in the [versioned replay format](SIM-007_Recorded_Replay.md).
 Playback checks canonical financial results with the same model. Schema `1.0` /
 engine `replay-1.0` recordings remain readable with zero slippage; an absent
 slippage field defaults to zero. Version pairs must match and legacy recordings

@@ -40,12 +40,17 @@ Confirmed-empty snapshots have identical bodies and digests when the **normalize
 
 The current gateway accepts only synthetic candle origin. It validates the
 provider's schedule before fetching candles, requires aware, strictly ordered
-unique schedule timestamps, and revalidates each returned candle (including
+unique and non-overlapping schedule timestamps (compared as UTC instants), and revalidates each returned candle (including
 unvalidated model copies). Candle instrument, exchange, interval, advertised
 source and adjustment must match the request/capabilities; currency and timezone
-must be consistent across the dataset. Out-of-order, duplicate, unscheduled,
+must be consistent across the dataset. Every returned candle must open within the
+inclusive requested dates in its exchange timezone. Blank or whitespace-only
+instrument identifiers are invalid requests (HTTP 422). Out-of-order, duplicate, unscheduled,
 malformed or contradictory data is rejected with HTTP 502 and `no-store`; valid
-ordered partial coverage remains explicitly partial and uncacheable. A real
+ordered partial coverage remains explicitly partial and uncacheable. A candle
+retrieved before its interval end is excluded from the snapshot and cannot count
+toward complete coverage; if all scheduled candles are unfinished, the result
+is partial and unavailable, not confirmed-empty complete coverage. A real
 provider must define authoritative origin, currency/timezone and coverage metadata
 before enablement; consistency within a dataset does not independently establish
 official exchange metadata. This is not a mixed-source fallback implementation.

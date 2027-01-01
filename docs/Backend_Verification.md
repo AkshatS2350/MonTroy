@@ -39,6 +39,28 @@ for full issue acceptance. A test case count is not code coverage.
 | `scripts/check_financial_mutations.py` | Controlled targeted mutations in an isolated temporary working copy; requires baseline pass and real test failures |
 | `scripts/check_gateway_http.py` | Actual HTTP response-body, checksum, chronology, capability, and empty/error-contract checks |
 
+## 2027-01-02 regression follow-up
+
+On the current `codex/pr-002-strategy-interface` checkout (base `7d81cf7`,
+including pre-existing uncommitted RL and rule-builder work), fixed five
+regressions and added 17 cases across provider contract and strategy tests.
+
+| Defect | Regression evidence |
+| --- | --- |
+| Unfinished bars marked complete | One or all bars unfinished are excluded; partial, uncacheable, and replay produces no decisions or fills. |
+| Overlapping schedules accepted | Reject before fetching provider candles; adjacent non-overlapping UTC instants remain valid across a DST fold. |
+| Candles outside request dates accepted | Reject earlier/later exchange-local dates, accept a valid local date that differs from the UTC date. |
+| Blank instruments accepted | Reject whitespace-only request objects and HTTP queries; preserve nonblank instrument identity. |
+| Custom strategy exceeds allocation cap | Reject above-cap decisions, including zero caps; permit equal/lower allocations and verify disposal. |
+
+RED: 11 reproducible failing cases (70 passed). GREEN: 81 focused cases passed
+before adding two additional positive boundary cases. Full strict suite: **393
+passed**, with **97% combined statement/branch coverage** and 100% for the
+gateway and common strategy runner. Extended nightly profile: **393 passed**.
+All **11/11 targeted mutations** were killed (the original six plus the five
+listed above); critical Ruff checks passed. Linux/remote CI and Docker startup
+were not verified in this follow-up. No commit, push or branch protection changes.
+
 ```powershell
 python -m pip install -r requirements-test.txt
 python -m pytest -q --strict-config --strict-markers
@@ -66,7 +88,7 @@ the default branch after the workflow is merged. No branch protection is changed
 - Baseline branch coverage before enabling a threshold (proposed 80% overall,
   95% on critical accounting and execution modules); add a single type checker
   once existing types are baselined. Do not hide failures with broad ignores.
-- The six controlled mutations are not a comprehensive mutation score. Extend
+- The controlled mutations are not a comprehensive mutation score. Extend
   mutation coverage with a compatible tool, random test ordering and performance
   regression limits when a measured baseline and compatible tooling exist.
 - Real provider identity/metadata, authoritative calendars, quotas, Redis outage,

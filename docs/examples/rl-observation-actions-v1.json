@@ -1,0 +1,125 @@
+{
+  "contract_version": "montroy-rl/1.0",
+  "engine_version": "replay-1.3",
+  "candle_columns": ["open", "high", "low", "close", "price_scale"],
+  "feature_order": ["close_return", "body_return", "range", "cash_share", "position_share", "is_long"],
+  "action_order": ["HOLD", "BUY", "SELL"],
+  "observation_vectors": [
+    {
+      "id": "first-close",
+      "closed_bars": [[1000, 1000, 1000, 1000, 2]],
+      "account": {"cash": 10000, "equity": 10000, "holdings": 0},
+      "allocation_percent": 50,
+      "expected": {"ready": false, "features_ppm": null, "mask": [true, false, false]},
+      "actions": [{"index": 1, "action": "HOLD", "reason": "rl_not_ready"}]
+    },
+    {
+      "id": "mixed-price-scales-flat",
+      "closed_bars": [[100, 100, 100, 100, 1], [1000, 1250, 950, 1200, 2]],
+      "account": {"cash": 10000, "equity": 10000, "holdings": 0},
+      "allocation_percent": 50,
+      "expected": {"ready": true, "features_ppm": [200000, 200000, 250000, 1000000, 0, 0], "mask": [true, true, false]},
+      "actions": [
+        {"index": 0, "action": "HOLD", "reason": "rl_policy"},
+        {"index": 1, "action": "BUY", "reason": "rl_policy"},
+        {"index": 2, "action": "HOLD", "reason": "invalid_model_output"},
+        {"index": 3, "action": "HOLD", "reason": "invalid_model_output"},
+        {"index": true, "action": "HOLD", "reason": "invalid_model_output"},
+        {"index": "1", "action": "HOLD", "reason": "invalid_model_output"}
+      ]
+    },
+    {
+      "id": "held-position",
+      "closed_bars": [[1200, 1200, 1200, 1200, 2], [1000, 1100, 900, 900, 2]],
+      "account": {"cash": 70, "equity": 97, "holdings": 3},
+      "allocation_percent": 50,
+      "expected": {"ready": true, "features_ppm": [-250000, -100000, 222222, 721649, 278351, 1000000], "mask": [true, false, true]},
+      "actions": [
+        {"index": 1, "action": "HOLD", "reason": "invalid_model_output"},
+        {"index": 2, "action": "SELL", "reason": "rl_policy"}
+      ]
+    },
+    {
+      "id": "held-position-mark-rounds-to-zero",
+      "closed_bars": [[1, 1, 1, 1, 3], [1, 1, 1, 1, 3]],
+      "account": {"cash": 100, "equity": 100, "holdings": 1},
+      "allocation_percent": 0,
+      "expected": {"ready": true, "features_ppm": [0, 0, 0, 1000000, 0, 1000000], "mask": [true, false, true]},
+      "actions": [{"index": 2, "action": "SELL", "reason": "rl_policy"}]
+    },
+    {
+      "id": "zero-allocation-and-clipping",
+      "closed_bars": [[100, 100, 100, 100, 2], [100, 1000, 0, 500, 2]],
+      "account": {"cash": 10000, "equity": 10000, "holdings": 0},
+      "allocation_percent": 0,
+      "expected": {"ready": true, "features_ppm": [1000000, 1000000, 1000000, 1000000, 0, 0], "mask": [true, false, false]},
+      "actions": [{"index": 1, "action": "HOLD", "reason": "invalid_model_output"}]
+    },
+    {
+      "id": "zero-close-denominator",
+      "closed_bars": [[0, 0, 0, 0, 2], [100, 100, 100, 100, 2]],
+      "account": {"cash": 10000, "equity": 10000, "holdings": 0},
+      "allocation_percent": 50,
+      "expected": {"ready": false, "features_ppm": null, "mask": [true, false, false]},
+      "actions": []
+    },
+    {
+      "id": "zero-equity-denominator",
+      "closed_bars": [[100, 100, 100, 100, 2], [100, 100, 100, 100, 2]],
+      "account": {"cash": 0, "equity": 0, "holdings": 0},
+      "allocation_percent": 50,
+      "expected": {"ready": false, "features_ppm": null, "mask": [true, false, false]},
+      "actions": []
+    },
+    {
+      "id": "ppm-half-tie-to-zero",
+      "closed_bars": [[2000000, 2000000, 2000000, 2000000, 2], [2000001, 2000001, 2000001, 2000001, 2]],
+      "account": {"cash": 10000, "equity": 10000, "holdings": 0},
+      "allocation_percent": 50,
+      "expected": {"ready": true, "features_ppm": [0, 0, 0, 1000000, 0, 0], "mask": [true, true, false]},
+      "actions": []
+    },
+    {
+      "id": "ppm-half-tie-to-two",
+      "closed_bars": [[2000000, 2000000, 2000000, 2000000, 2], [2000003, 2000003, 2000003, 2000003, 2]],
+      "account": {"cash": 10000, "equity": 10000, "holdings": 0},
+      "allocation_percent": 50,
+      "expected": {"ready": true, "features_ppm": [2, 0, 0, 1000000, 0, 0], "mask": [true, true, false]},
+      "actions": []
+    }
+  ],
+  "execution_vectors": [
+    {
+      "id": "costed-buy-and-full-exit",
+      "bars": [[1000, 1000, 1000, 1000, 2], [1200, 1200, 1200, 1200, 2], [1300, 1300, 1300, 1300, 2], [1100, 1100, 1100, 1100, 2]],
+      "policy_indices_by_close": [1, 1, 2, 0],
+      "account": {"currency_exponent": 2, "starting_cash": 10000, "fee": 2, "slippage_bps": 25},
+      "strategy": {"allocation_percent": 50, "cash_buffer_percent": 2},
+      "expected": {"actions": ["HOLD", "BUY", "SELL", "HOLD"], "order_quantities": [4, 4], "outcomes": ["filled", "filled"], "fill_prices": [1304, 1097], "cash": 9168, "holdings": 0, "fees": 4}
+    },
+    {
+      "id": "gap-rejects-fixed-quantity",
+      "bars": [[1000, 1000, 1000, 1000, 2], [1200, 1200, 1200, 1200, 2], [3000, 3000, 3000, 3000, 2]],
+      "policy_indices_by_close": [0, 1, 0],
+      "account": {"currency_exponent": 2, "starting_cash": 10000, "fee": 2, "slippage_bps": 25},
+      "strategy": {"allocation_percent": 50, "cash_buffer_percent": 2},
+      "expected": {"actions": ["HOLD", "BUY", "HOLD"], "order_quantities": [4], "outcomes": ["insufficient_cash"], "fill_prices": [], "cash": 10000, "holdings": 0, "fees": 0}
+    },
+    {
+      "id": "order-limit-rejects-without-resizing",
+      "bars": [[1000, 1000, 1000, 1000, 2], [1200, 1200, 1200, 1200, 2]],
+      "policy_indices_by_close": [0, 1],
+      "account": {"currency_exponent": 2, "starting_cash": 10000, "fee": 2, "slippage_bps": 25, "max_order_quantity": 3},
+      "strategy": {"allocation_percent": 50, "cash_buffer_percent": 2},
+      "expected": {"actions": ["HOLD", "BUY"], "order_quantities": [4], "outcomes": ["order_quantity_limit"], "fill_prices": [], "cash": 10000, "holdings": 0, "fees": 0}
+    },
+    {
+      "id": "final-close-buy-expires",
+      "bars": [[1000, 1000, 1000, 1000, 2], [1200, 1200, 1200, 1200, 2]],
+      "policy_indices_by_close": [0, 1],
+      "account": {"currency_exponent": 2, "starting_cash": 10000, "fee": 2, "slippage_bps": 25},
+      "strategy": {"allocation_percent": 50, "cash_buffer_percent": 2},
+      "expected": {"actions": ["HOLD", "BUY"], "order_quantities": [4], "outcomes": ["expired"], "fill_prices": [], "cash": 10000, "holdings": 0, "fees": 0}
+    }
+  ]
+}
